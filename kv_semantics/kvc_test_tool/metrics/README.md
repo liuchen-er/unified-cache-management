@@ -41,5 +41,7 @@ scrape_configs:
 1. 添加 Prometheus 数据源（指向上方 server）；
 2. Dashboards → Import，上传本目录 `grafana/kvc_tt_dashboard.json`，选择数据源即可。
 
-面板覆盖（v7）按 IOPS、value 吞吐、错误与未命中速率、延迟排序。延迟组先显示独立 P99 和 P50 面板，随后保留全程精确分位与平均值、分接口时延面板。
+面板覆盖（v8）按 IOPS、value 吞吐、错误与未命中速率、延迟排序。延迟组先显示独立 P99 和 P50 面板，随后保留全程精确分位与平均值、分接口时延面板。
 全部图例带 Last/Max/Min/Avg 统计列，按 Last 非空值降序排列，实例经 `client_id` 变量筛选。
+
+顶部 `Latency statistics` 支持多选 P50、P90、P95、P99、P99.9、P99.99、P99.999 和 avg，默认显示 P99 与 avg，选择 All 显示全部。选择同时应用于延迟总览和 put/get/delete/exist 面板，独立 P99/P50 面板保持固定分位。筛选影响显示的曲线、图例和提示框，指标采集保持完整，查询仅返回选中的统计曲线。

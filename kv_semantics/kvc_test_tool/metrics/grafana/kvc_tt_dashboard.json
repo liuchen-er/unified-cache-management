@@ -12,7 +12,7 @@
   "title": "kvc_test_tool",
   "uid": "kvc-tt-metrics",
   "schemaVersion": 39,
-  "version": 7,
+  "version": 8,
   "refresh": "10s",
   "time": { "from": "now-30m", "to": "now" },
   "templating": {
@@ -36,6 +36,68 @@
         "includeAll": true,
         "multi": true,
         "current": { "selected": true, "text": ["All"], "value": ["$__all"] }
+      },
+      {
+        "name": "latency_stat",
+        "label": "Latency statistics",
+        "type": "custom",
+        "query": "P50 : 0.5, P90 : 0.9, P95 : 0.95, P99 : 0.99, P99.9 : 0.999, P99.99 : 0.9999, P99.999 : 0.99999, avg : avg",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "P99",
+            "avg"
+          ],
+          "value": [
+            "0.99",
+            "avg"
+          ]
+        },
+        "options": [
+          {
+            "text": "P50",
+            "value": "0.5",
+            "selected": false
+          },
+          {
+            "text": "P90",
+            "value": "0.9",
+            "selected": false
+          },
+          {
+            "text": "P95",
+            "value": "0.95",
+            "selected": false
+          },
+          {
+            "text": "P99",
+            "value": "0.99",
+            "selected": true
+          },
+          {
+            "text": "P99.9",
+            "value": "0.999",
+            "selected": false
+          },
+          {
+            "text": "P99.99",
+            "value": "0.9999",
+            "selected": false
+          },
+          {
+            "text": "P99.999",
+            "value": "0.99999",
+            "selected": false
+          },
+          {
+            "text": "avg",
+            "value": "avg",
+            "selected": true
+          }
+        ]
       }
     ]
   },
@@ -169,7 +231,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.99, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P99 [{{client_id}}]",
           "refId": "D"
         }
@@ -218,7 +280,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "histogram_quantile(0.50, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.50, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.5\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P50 [{{client_id}}]",
           "refId": "A"
         }
@@ -244,13 +306,13 @@
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "histogram_quantile(0.90, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.90, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P90 [{{client_id}}]",
           "refId": "B"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "histogram_quantile(0.95, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.95, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.95\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P95 [{{client_id}}]",
           "refId": "C"
         },
@@ -262,25 +324,25 @@
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "histogram_quantile(0.999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P99.9 [{{client_id}}]",
           "refId": "E"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "histogram_quantile(0.9999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.9999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P99.99 [{{client_id}}]",
           "refId": "F"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "histogram_quantile(0.99999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.99999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P99.999 [{{client_id}}]",
           "refId": "G"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (client_id) (kvc_tt_io_duration_full_seconds_sum{client_id=~\"$client_id\"}) / sum by (client_id) (kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"})",
+          "expr": "(sum by (client_id) (kvc_tt_io_duration_full_seconds_sum{client_id=~\"$client_id\"}) / sum by (client_id) (kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"})) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "avg [{{client_id}}]",
           "refId": "H"
         }
@@ -300,13 +362,13 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "kvc_tt_io_duration_seconds{client_id=~\"$client_id\", op=\"put\"}",
+          "expr": "kvc_tt_io_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"put\"}",
           "legendFormat": "q{{quantile}} [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"put\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"put\"}[$__rate_interval]))",
+          "expr": "(sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"put\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"put\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "avg [{{client_id}}]",
           "refId": "B"
         }
@@ -326,13 +388,13 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "kvc_tt_io_duration_seconds{client_id=~\"$client_id\", op=\"get\"}",
+          "expr": "kvc_tt_io_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"get\"}",
           "legendFormat": "q{{quantile}} [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"get\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"get\"}[$__rate_interval]))",
+          "expr": "(sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"get\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"get\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "avg [{{client_id}}]",
           "refId": "B"
         }
@@ -352,13 +414,13 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "kvc_tt_io_duration_seconds{client_id=~\"$client_id\", op=\"delete\"}",
+          "expr": "kvc_tt_io_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"delete\"}",
           "legendFormat": "q{{quantile}} [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"delete\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"delete\"}[$__rate_interval]))",
+          "expr": "(sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"delete\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"delete\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "avg [{{client_id}}]",
           "refId": "B"
         }
@@ -378,13 +440,13 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "kvc_tt_io_duration_seconds{client_id=~\"$client_id\", op=\"exist\"}",
+          "expr": "kvc_tt_io_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"exist\"}",
           "legendFormat": "q{{quantile}} [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"exist\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"exist\"}[$__rate_interval]))",
+          "expr": "(sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"exist\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"exist\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "avg [{{client_id}}]",
           "refId": "B"
         }
