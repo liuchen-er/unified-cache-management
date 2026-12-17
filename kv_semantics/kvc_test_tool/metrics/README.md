@@ -30,17 +30,16 @@ scrape_configs:
   - job_name: kvc-tt
     scrape_interval: 15s   # 分位为滚动样本近似，建议 ≤15s 粒度
     static_configs:
-      - targets: ['<kvc-tt 主机>:9450']
+      - targets: ['<kvc-tt 主机>:9450', '<kvc-tt 主机>:9451', '<kvc-tt 主机>:9452', '<kvc-tt 主机>:9453', '<kvc-tt 主机>:9454', '<kvc-tt 主机>:9455', '<kvc-tt 主机>:9456', '<kvc-tt 主机>:9457']
     metrics_path: /metrics
 ```
 
-多实例：各实例 conf 配不同 `metrics_exporter_port`，同一 job 多 target 抓取即可（client_id 标签区分）。
+多实例建议使用 9450–9457 端口，实例 i 配置 9450+i，并为各实例配置不同 client_id。各实例 conf 配不同 `metrics_exporter_port`，同一 job 多 target 抓取即可（client_id 标签区分）。
 
 ## Grafana 接入
 
 1. 添加 Prometheus 数据源（指向上方 server）；
 2. Dashboards → Import，上传本目录 `grafana/kvc_tt_dashboard.json`，选择数据源即可。
 
-面板覆盖（v6）：分接口 IOPS / 每实例总 IOPS / 分接口时延（put/get/delete/exist 各一块，7 分位 + 窗口
-avg）/ 全程精确分位 + avg / value 吞吐 / 错误与未命中速率；全部图例带 Last/Max/Min/Avg
-统计列，实例经 `client_id` 变量筛选。
+面板覆盖（v7）按 IOPS、value 吞吐、错误与未命中速率、延迟排序。延迟组先显示独立 P99 和 P50 面板，随后保留全程精确分位与平均值、分接口时延面板。
+全部图例带 Last/Max/Min/Avg 统计列，按 Last 非空值降序排列，实例经 `client_id` 变量筛选。
