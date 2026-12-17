@@ -298,7 +298,7 @@ bool Executor::WritePutGetLog(const Request &request, std::size_t reqIdx,
         const bool entryOk =
             (i < result.entryStatus.size()) ? result.entryStatus[i].ok() : result.status.ok();
 
-        // get 总是读回缓冲（哨兵串即"没读到数据"），put 仅成功 entry 读回；均经分配器 D2H
+        // 压测不读回；普通模式 get 总是读回缓冲（哨兵串即"没读到数据"），put 仅成功 entry 读回；均经分配器 D2H
         std::string value = "-";
         std::string tail = "-";
         const kv::MemoryRegion &region = entries[i].buffer.region;
@@ -307,7 +307,7 @@ bool Executor::WritePutGetLog(const Request &request, std::size_t reqIdx,
         std::size_t headLen = valueBytes;
         if (detailValueLimit_ != 0) { headLen = std::min(headLen, detailValueLimit_); }
         const std::size_t tailLen = std::min<std::size_t>(8, blockLen);
-        if ((isGet || entryOk) && (headLen != 0 || tailLen != 0)) {
+        if (!perf_ && (isGet || entryOk) && (headLen != 0 || tailLen != 0)) {
             if (allocator_ == nullptr) {
                 err = "req log readback requires a device allocator bound";
                 return false;
