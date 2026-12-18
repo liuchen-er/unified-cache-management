@@ -24,9 +24,12 @@
 
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 /** 执行操作类型；枚举值即指标分桶下标（kOpNames 与各 ByOp 数组的下标） */
 enum class OpType { QUERY, STORE, LOAD, DELETE };
@@ -35,6 +38,10 @@ constexpr std::size_t kOpTypeCount = 4;
 
 const char *const kOpNames[kOpTypeCount] = {"exist", "put", "get", "delete"};
 
+enum class LatencyStage { E2E, SUBMIT, WAIT };
+constexpr std::size_t kLatencyStageCount = 3;
+const char *const kLatencyStageNames[kLatencyStageCount] = {"e2e", "submit", "wait"};
+
 // 日志与 exporter 共用的分位点集（任务级 submit→completion 口径）
 constexpr double kLatencyQuantiles[] = {0.5, 0.9, 0.95, 0.99, 0.999, 0.9999, 0.99999};
 constexpr std::size_t kLatencyQuantileCount =
@@ -42,30 +49,35 @@ constexpr std::size_t kLatencyQuantileCount =
 const char *const kLatencyQuantileLabels[kLatencyQuantileCount] = {
     "P50", "P90", "P95", "P99", "P99.9", "P99.99", "P99.999"};
 
-// 全程时延直方图（对数分桶，µs 样本）：桶 b 覆盖 [2^(b/4), 2^((b+1)/4)) µs，128 桶覆盖
-// [1µs, 2^32µs)，粒度约 1.19x。供全程精确分位与 Prometheus histogram（多实例 sum 后仍可估分位）
+// 纳秒对数分桶。保留原 128 个微秒以上边界，向下扩展 40 桶并单独统计溢出样本。
 constexpr std::size_t kLatencyBucketsPerOctave = 4;
-constexpr std::size_t kLatencyBucketCount = 128;
+constexpr std::size_t kLatencySubUsBuckets = 40;
+constexpr std::size_t kLatencyFiniteBucketCount = 128 + kLatencySubUsBuckets;
+constexpr std::size_t kLatencyBucketCount = kLatencyFiniteBucketCount + 1;
 
-inline std::size_t LatencyBucketIndex(std::uint32_t us)
+inline const std::array<double, kLatencyFiniteBucketCount> &LatencyBucketBoundsNs()
 {
-    if (us <= 1) { return 0; }
-    const std::size_t idx = static_cast<std::size_t>(static_cast<double>(kLatencyBucketsPerOctave) *
-                                                     std::log2(static_cast<double>(us)));
-    return idx < kLatencyBucketCount ? idx : kLatencyBucketCount - 1;
+    static const auto bounds = [] {
+        std::array<double, kLatencyFiniteBucketCount> result{};
+        for (std::size_t b = 0; b < result.size(); ++b) {
+            result[b] = 1000.0 * std::exp2((static_cast<double>(b + 1) - kLatencySubUsBuckets) /
+                                           kLatencyBucketsPerOctave);
+        }
+        return result;
+    }();
+    return bounds;
 }
 
-/** 桶 b 上界（µs） */
-inline double LatencyBucketUpperBoundUs(std::size_t b)
+inline std::size_t LatencyBucketIndex(std::uint64_t ns)
 {
-    return std::exp2(static_cast<double>(b + 1) / static_cast<double>(kLatencyBucketsPerOctave));
+    const auto &bounds = LatencyBucketBoundsNs();
+    return static_cast<std::size_t>(
+        std::lower_bound(bounds.begin(), bounds.end(), static_cast<double>(ns)) - bounds.begin());
 }
 
-/** 全程时延直方图（自创建起单调累计；写侧在采集器锁内，读侧锁内拷贝聚合） */
+/** 全程时延直方图快照（最后一桶为 +Inf） */
 struct LatencyHistogram {
     std::uint64_t byOp[kOpTypeCount][kLatencyBucketCount] = {};
-
-    void Add(std::size_t op, std::uint32_t us) { ++byOp[op][LatencyBucketIndex(us)]; }
 
     std::uint64_t SampleCount(std::size_t op) const
     {
@@ -84,8 +96,8 @@ struct LatencyHistogram {
         return *this;
     }
 
-    /** nearest-rank 分位估计（桶内线性插值），返回 µs；空直方图返回 0 */
-    double QuantileUs(std::size_t op, double quantile) const
+    /** nearest-rank 分位估计（桶内线性插值），返回 ns；空直方图返回 0 */
+    double QuantileNs(std::size_t op, double quantile) const
     {
         const std::uint64_t count = SampleCount(op);
         if (count == 0) { return 0.0; }
@@ -93,20 +105,27 @@ struct LatencyHistogram {
             static_cast<std::uint64_t>(std::ceil(quantile * static_cast<double>(count)));
         if (rank == 0) { rank = 1; }
         std::uint64_t seen = 0;
-        for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
+        const auto &bounds = LatencyBucketBoundsNs();
+        for (std::size_t b = 0; b < kLatencyFiniteBucketCount; ++b) {
             const std::uint64_t cnt = byOp[op][b];
             if (cnt == 0) { continue; }
             if (seen + cnt >= rank) {
-                const double lo = std::exp2(static_cast<double>(b) /
-                                            static_cast<double>(kLatencyBucketsPerOctave));
-                const double hi = LatencyBucketUpperBoundUs(b);
+                const double lo = b == 0 ? 0.0 : bounds[b - 1];
+                const double hi = bounds[b];
                 const double inBucket = static_cast<double>(rank - seen);
                 return lo + (inBucket / static_cast<double>(cnt)) * (hi - lo);
             }
             seen += cnt;
         }
-        return LatencyBucketUpperBoundUs(kLatencyBucketCount - 1);  // 不可达兜底
+        return bounds.back();  // +Inf 桶只能估计有限桶的最高边界
     }
+};
+
+struct LatencySnapshot {
+    std::uint64_t countByOp[kOpTypeCount] = {};
+    std::uint64_t sumNsByOp[kOpTypeCount] = {};
+    std::vector<std::uint64_t> samplesNs[kOpTypeCount];
+    LatencyHistogram histogram;
 };
 
 /** 累计指标（自创建起单调递增）：全局标量 + 分接口桶 */

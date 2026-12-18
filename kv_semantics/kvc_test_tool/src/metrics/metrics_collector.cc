@@ -28,16 +28,92 @@ namespace {
 
 constexpr std::size_t kLatencySampleCapacityPerOp = 8192;
 
+void AddCounter(std::atomic<std::uint64_t> &counter, std::uint64_t value)
+{
+    // 每个采集器只有所属 worker 写入，读者只有 load。
+    counter.store(counter.load(std::memory_order_relaxed) + value, std::memory_order_relaxed);
+}
+
 }  // namespace
+
+MetricsCollector::LatencyRecorder::LatencyRecorder()
+{
+    (void)LatencyBucketBoundsNs();
+    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+        count_[op].store(0, std::memory_order_relaxed);
+        sumNs_[op].store(0, std::memory_order_relaxed);
+        for (auto &bucket : buckets_[op]) { bucket.store(0, std::memory_order_relaxed); }
+        samples_[op] = std::vector<std::atomic<std::uint64_t>>(kLatencySampleCapacityPerOp);
+        for (auto &sample : samples_[op]) { sample.store(0, std::memory_order_relaxed); }
+    }
+}
+
+void MetricsCollector::LatencyRecorder::Record(std::size_t op, std::uint64_t ns)
+{
+    const std::uint64_t count = count_[op].load(std::memory_order_relaxed);
+    samples_[op][count % kLatencySampleCapacityPerOp].store(ns, std::memory_order_relaxed);
+    AddCounter(buckets_[op][LatencyBucketIndex(ns)], 1);
+    AddCounter(sumNs_[op], ns);
+    count_[op].store(count + 1, std::memory_order_release);
+}
+
+std::uint64_t MetricsCollector::LatencyRecorder::Count(std::size_t op) const
+{
+    return count_[op].load(std::memory_order_acquire);
+}
+
+std::uint64_t MetricsCollector::LatencyRecorder::SumNs(std::size_t op) const
+{
+    return sumNs_[op].load(std::memory_order_relaxed);
+}
+
+void MetricsCollector::LatencyRecorder::AppendSnapshot(LatencySnapshot &out,
+                                                       bool includeSamples) const
+{
+    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+        const std::uint64_t count = Count(op);
+        out.countByOp[op] += count;
+        out.sumNsByOp[op] += SumNs(op);
+        for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
+            out.histogram.byOp[op][b] += buckets_[op][b].load(std::memory_order_relaxed);
+        }
+        if (!includeSamples || count == 0) { continue; }
+        const auto size = std::min<std::uint64_t>(count, kLatencySampleCapacityPerOp);
+        auto &samples = out.samplesNs[op];
+        // 槽位可能在快照期间被新样本覆盖，原子读取保证无竞争及无撕裂值。
+        for (std::uint64_t i = count - size; i < count; ++i) {
+            samples.push_back(
+                samples_[op][i % kLatencySampleCapacityPerOp].load(std::memory_order_relaxed));
+        }
+    }
+}
 
 MetricsCollector::MetricsCollector()
 {
-    for (std::size_t i = 0; i < kOpTypeCount; ++i) {
-        opsByOp_[i].store(0, std::memory_order_relaxed);
-        bytesByOp_[i].store(0, std::memory_order_relaxed);
-        latencyNsByOp_[i].store(0, std::memory_order_relaxed);
-        tasksByOp_[i].store(0, std::memory_order_relaxed);
-        latencySamples_[i].resize(kLatencySampleCapacityPerOp);
+    latencies_[static_cast<std::size_t>(LatencyStage::E2E)] = std::make_unique<LatencyRecorder>();
+    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+        opsByOp_[op].store(0, std::memory_order_relaxed);
+        bytesByOp_[op].store(0, std::memory_order_relaxed);
+    }
+}
+
+void MetricsCollector::EnableLatencyBreakdown()
+{
+    latencies_[static_cast<std::size_t>(LatencyStage::SUBMIT)] =
+        std::make_unique<LatencyRecorder>();
+    latencies_[static_cast<std::size_t>(LatencyStage::WAIT)] = std::make_unique<LatencyRecorder>();
+}
+
+bool MetricsCollector::HasLatencyBreakdown() const
+{
+    return latencies_[static_cast<std::size_t>(LatencyStage::SUBMIT)] != nullptr;
+}
+
+void MetricsCollector::RecordStageLatency(OpType op, LatencyStage stage, std::int64_t latencyNs)
+{
+    auto &recorder = latencies_[static_cast<std::size_t>(stage)];
+    if (recorder != nullptr) {
+        recorder->Record(static_cast<std::size_t>(op), static_cast<std::uint64_t>(latencyNs));
     }
 }
 
@@ -45,32 +121,17 @@ void MetricsCollector::RecordTask(OpType op, std::size_t entryCount, std::uint64
                                   bool taskCompleted, std::int64_t latencyNs)
 {
     const std::size_t bucket = static_cast<std::size_t>(op);
-    ops_.fetch_add(entryCount, std::memory_order_relaxed);
-    bytes_.fetch_add(bytes, std::memory_order_relaxed);
-    opsByOp_[bucket].fetch_add(entryCount, std::memory_order_relaxed);
-    bytesByOp_[bucket].fetch_add(bytes, std::memory_order_relaxed);
-    if (taskCompleted) {
-        tasks_.fetch_add(1, std::memory_order_relaxed);
-        latencyNs_.fetch_add(static_cast<std::uint64_t>(latencyNs), std::memory_order_relaxed);
-        latencyNsByOp_[bucket].fetch_add(static_cast<std::uint64_t>(latencyNs),
-                                         std::memory_order_relaxed);
-        tasksByOp_[bucket].fetch_add(1, std::memory_order_relaxed);
-        // 零时延样本不入环形
-        if (latencyNs > 0) {
-            const std::lock_guard<std::mutex> lock(samplesMutex_);
-            std::vector<std::uint32_t> &buf = latencySamples_[bucket];
-            buf[latencySamplePos_[bucket]] = static_cast<std::uint32_t>(latencyNs / 1000);
-            latencySamplePos_[bucket] = (latencySamplePos_[bucket] + 1) % buf.size();
-            if (latencySampleCount_[bucket] < buf.size()) { ++latencySampleCount_[bucket]; }
-            histogram_.Add(bucket, static_cast<std::uint32_t>(latencyNs / 1000));
-        }
-    }
+    AddCounter(ops_, entryCount);
+    AddCounter(bytes_, bytes);
+    AddCounter(opsByOp_[bucket], entryCount);
+    AddCounter(bytesByOp_[bucket], bytes);
+    if (taskCompleted) { RecordStageLatency(op, LatencyStage::E2E, latencyNs); }
 }
 
 void MetricsCollector::RecordOutcome(std::size_t errors, std::size_t notFound)
 {
-    errors_.fetch_add(errors, std::memory_order_relaxed);
-    notFound_.fetch_add(notFound, std::memory_order_relaxed);
+    AddCounter(errors_, errors);
+    AddCounter(notFound_, notFound);
 }
 
 MetricsTotals MetricsCollector::GetTotals() const
@@ -80,41 +141,21 @@ MetricsTotals MetricsCollector::GetTotals() const
     totals.errors = errors_.load(std::memory_order_relaxed);
     totals.notFound = notFound_.load(std::memory_order_relaxed);
     totals.bytes = bytes_.load(std::memory_order_relaxed);
-    totals.tasks = tasks_.load(std::memory_order_relaxed);
-    totals.latencyNs = latencyNs_.load(std::memory_order_relaxed);
-    for (std::size_t i = 0; i < kOpTypeCount; ++i) {
-        totals.opsByOp[i] = opsByOp_[i].load(std::memory_order_relaxed);
-        totals.bytesByOp[i] = bytesByOp_[i].load(std::memory_order_relaxed);
-        totals.latencyNsByOp[i] = latencyNsByOp_[i].load(std::memory_order_relaxed);
-        totals.tasksByOp[i] = tasksByOp_[i].load(std::memory_order_relaxed);
+    const auto &e2e = latencies_[static_cast<std::size_t>(LatencyStage::E2E)];
+    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+        totals.opsByOp[op] = opsByOp_[op].load(std::memory_order_relaxed);
+        totals.bytesByOp[op] = bytesByOp_[op].load(std::memory_order_relaxed);
+        totals.tasksByOp[op] = e2e->Count(op);
+        totals.latencyNsByOp[op] = e2e->SumNs(op);
+        totals.tasks += totals.tasksByOp[op];
+        totals.latencyNs += totals.latencyNsByOp[op];
     }
     return totals;
 }
 
-void MetricsCollector::AppendLatencySamplesUs(std::vector<std::uint32_t> (&out)[kOpTypeCount]) const
+void MetricsCollector::AppendLatencySnapshot(LatencyStage stage, LatencySnapshot &out,
+                                             bool includeSamples) const
 {
-    const std::lock_guard<std::mutex> lock(samplesMutex_);
-    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-        const std::vector<std::uint32_t> &buf = latencySamples_[op];
-        const std::size_t count = latencySampleCount_[op];
-        if (count == 0) { continue; }
-        // 未回绕：有效段 [0, count)（写游标恰在 count）；回绕后：[pos, cap) + [0, pos)，pos
-        // 为最老样本
-        if (count < buf.size()) {
-            out[op].insert(out[op].end(), buf.begin(),
-                           buf.begin() + static_cast<std::ptrdiff_t>(count));
-        } else {
-            const std::size_t pos = latencySamplePos_[op];
-            out[op].insert(out[op].end(), buf.begin() + static_cast<std::ptrdiff_t>(pos),
-                           buf.end());
-            out[op].insert(out[op].end(), buf.begin(),
-                           buf.begin() + static_cast<std::ptrdiff_t>(pos));
-        }
-    }
-}
-
-void MetricsCollector::AppendHistogram(LatencyHistogram &out) const
-{
-    const std::lock_guard<std::mutex> lock(samplesMutex_);
-    out += histogram_;
+    const auto &recorder = latencies_[static_cast<std::size_t>(stage)];
+    if (recorder != nullptr) { recorder->AppendSnapshot(out, includeSamples); }
 }

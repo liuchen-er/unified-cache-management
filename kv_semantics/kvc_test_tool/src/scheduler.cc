@@ -149,6 +149,7 @@ bool Scheduler::PrepareExecutors(const ConfigUtil &config, std::string &err)
         executors_.back()->SetClient(client_.get());
         executors_.back()->SetAllocator(allocator_.get());
         executors_.back()->SetPerfMode(perf_);
+        executors_.back()->SetLatencyBreakdown(config.GetLatencyBreakdown());
         executors_.back()->SetDetailValueLimit(config.GetDetailValueBytes());
     }
     LOG_INFO("Scheduler: {} executors prepared (startcoreid={})", executors_.size(), startCoreId_);
@@ -365,12 +366,10 @@ void Scheduler::WorkerLoop(int workerId, int testmode)
             continue;
         }
         const OpType op = MapOp(task.op);
-        const std::int64_t startNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                         std::chrono::steady_clock::now().time_since_epoch())
-                                         .count();
+        std::int64_t startNs = 0;
         std::string submitErr;
         kv::TaskId taskId = kv::kInvalidTaskId;
-        if (!executor->Submit(op, request, taskId, submitErr)) {
+        if (!executor->Submit(op, request, taskId, startNs, submitErr)) {
             RecordFail("task " + std::to_string(reqSeq) + " submit failed: " + submitErr);
             ReleaseBuffers(owned);
             continue;

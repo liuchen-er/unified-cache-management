@@ -29,8 +29,9 @@
 | `runtime` | 0 | 运行时长（秒）。0：循环模式，以 loop 为准，跑完 loop 圈即停；>0：限时模式，到达时间后退出（长稳测试用大秒值：86400=24h、604800=7d；任务流跑完一圈而时间未到则从头循环再跑，跑满即停） |
 | `loop` | 1 | 请求循环执行次数。runtime = 0 时生效，此时 loop 需大于 0 |
 | `ratelimit_mb` | 0（可配键） | 注入流量限速（MB/s）。0：不限速；>0：秒级时间窗控制——窗口内提交字节（任务 entry length 总和）达上限后阻塞等到下一秒再发；适配长稳测试的注入速率控制 |
-| `p99_interval_s` | 10（可配键） | 时延分位行打印间隔（秒）。0：禁用；>0：每 n 秒打印 total 与分接口（exist/put/get/delete）的 avg 与 P50/P90/P95/P99/P99.9/P99.99/P99.999（口径为滚动最近样本，每执行器每接口保留最近 8192 个任务级样本；测试结束的 Run summary 另发全程精确分位） |
-| `metrics_exporter` | off（可配键） | Prometheus 抓取端点开关。on：启动 HTTP /metrics 端点（Prometheus 文本协议，端口 metrics_exporter_port）供 pull 抓取，Grafana 可接数据源；指标含分位 summary、全程精确 histogram（配套大盘模板见 metrics/grafana/kvc_tt_dashboard.json，导入 Grafana 即用） |
+| `p99_interval_s` | 10（可配键） | 时延分位行打印间隔（秒）。0 禁用周期输出；>0 每 n 秒打印 total 与分接口的 avg 与 P50/P90/P95/P99/P99.9/P99.99/P99.999（每执行器、每接口、每延迟阶段保留最近 8192 个纳秒样本；Run summary 输出全程累计直方图估计的分位） |
+| `metrics_latency_breakdown` | off（可配键） | on 额外采集各接口 Submit、Wait 的调用往返延迟（含失败返回），在周期日志、Run summary 和 Prometheus 中区分。E2E 始终计量，起点为 kvclient 异步接口调用入口，终点为 Wait 返回任务结果，含在飞排队时间。极限吞吐测试可保留 off，省去额外两次计时和两组样本采集 |
+| `metrics_exporter` | off（可配键） | Prometheus 抓取端点开关。on 启动 HTTP /metrics 端点（Prometheus 文本协议，端口 metrics_exporter_port），导出滚动分位 summary、全程累计 histogram（配套大盘模板见 metrics/grafana/kvc_tt_dashboard.json） |
 | `metrics_exporter_port` | 9450（可配键） | Prometheus 抓取端点监听端口（metrics_exporter = on 时生效）。8 实例建议使用 9450–9457，实例 i 配置 9450+i。同机多实例须各配不同端口，Prometheus 同 job 多 target 抓取后即可在同一 Grafana 大盘按实例过滤或聚合 |
 | `perf` | off | on：压测模式，GET 不预填哨兵，GET/PUT 均不读回 value（失败明细 value 和 tail 为 -），PUT 仍按 testmode 写入前缀，仅记失败请求（明细与主日志每 batch 汇总行，成功批次不记，未命中属失败）；off：输出全量日志与请求明细（get 读回内容靠明细 value 字段人工核对，需全量明细；长稳大流量压测改 on 减刷盘量） |
 | `detail_value_bytes` | 1024（可配键） | 请求明细日志 value 字段显示上限（字节）。0：不截断（全量显示，大块日志量大）；>0：首段最多显示该字节数，截断时尾部标记 ...+未显示字节数 |

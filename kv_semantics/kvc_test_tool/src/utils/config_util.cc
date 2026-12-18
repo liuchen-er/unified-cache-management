@@ -191,6 +191,13 @@ bool ConfigUtil::Check(std::string &err)
         return false;
     }
 
+    const auto latencyBreakdown =
+        config_parse::OptionalValue(values_, "metrics_latency_breakdown", "off");
+    if (latencyBreakdown != "on" && latencyBreakdown != "off") {
+        err = "invalid metrics_latency_breakdown: " + latencyBreakdown + " (expected on or off)";
+        return false;
+    }
+
     const int inflightCount = GetInflightCount();
     if (inflightCount < 1) {
         err = "invalid inflightcount: " + std::to_string(inflightCount) +
@@ -227,6 +234,7 @@ void ConfigUtil::Print() const
     LOG_INFO("p99_interval_s={}", GetP99IntervalSecs());
     LOG_INFO("inflightcount={}", GetInflightCount());
     LOG_INFO("metrics_exporter={}", GetMetricsExporter() ? "on" : "off");
+    LOG_INFO("metrics_latency_breakdown={}", GetLatencyBreakdown() ? "on" : "off");
     LOG_INFO("metrics_exporter_port={}", GetMetricsExporterPort());
     LOG_INFO("startcoreid={}", GetStartCoreId());
     LOG_INFO("numjobs={}", GetNumJobs());

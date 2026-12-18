@@ -73,6 +73,10 @@ public:
     {
         return config_parse::OptionalValue(values_, "metrics_exporter", "off") == "on";
     }
+    bool GetLatencyBreakdown() const
+    {
+        return config_parse::OptionalValue(values_, "metrics_latency_breakdown", "off") == "on";
+    }
     int GetMetricsExporterPort() const
     {
         return config_parse::OptionalInt(values_, "metrics_exporter_port", 9450);

@@ -23,6 +23,7 @@
  * */
 
 #include "metrics/metrics_manager.h"
+#include <algorithm>
 #include <fmt/format.h>
 #include <pthread.h>
 #include "log/logger_manager.h"
@@ -52,40 +53,40 @@ std::string FormatLatency(double ns)
     return fmt::format("{:.3f}s", ns / 1000000000.0);
 }
 
-// 分位片段串："P50=..us P90=..us ..."（quantilesUs 单位 µs）
-std::string FormatQuantileParts(const std::uint64_t (&quantilesUs)[kLatencyQuantileCount])
+std::string FormatQuantileParts(const std::uint64_t (&quantilesNs)[kLatencyQuantileCount])
 {
     std::string s;
     for (std::size_t i = 0; i < kLatencyQuantileCount; ++i) {
         if (i > 0) { s += " "; }
         s += fmt::format("{}={}", kLatencyQuantileLabels[i],
-                         FormatLatency(static_cast<double>(quantilesUs[i]) * 1000.0));
+                         FormatLatency(static_cast<double>(quantilesNs[i])));
     }
     return s;
 }
 
-// 滚动样本的均值与全分位（LatencyQuantileUs 原地排序；samples 须为副本）
-bool ComputeRollingStats(std::vector<std::uint32_t> &samples, double &avgUs,
-                         std::uint64_t (&quantilesUs)[kLatencyQuantileCount])
+// 每组快照只排序一次，复用有序样本计算全部分位点。
+bool ComputeRollingStats(std::vector<std::uint64_t> &samples, double &avgNs,
+                         std::uint64_t (&quantilesNs)[kLatencyQuantileCount])
 {
     if (samples.empty()) { return false; }
     double sum = 0.0;
-    for (const std::uint32_t us : samples) { sum += static_cast<double>(us); }
-    avgUs = sum / static_cast<double>(samples.size());
+    for (const std::uint64_t ns : samples) { sum += static_cast<double>(ns); }
+    avgNs = sum / static_cast<double>(samples.size());
+    std::sort(samples.begin(), samples.end());
     for (std::size_t i = 0; i < kLatencyQuantileCount; ++i) {
-        quantilesUs[i] = LatencyQuantileUs(samples, kLatencyQuantiles[i]);
+        quantilesNs[i] = SortedLatencyQuantileNs(samples, kLatencyQuantiles[i]);
     }
     return true;
 }
 
-// 直方图分位片段串（全程精确口径）
+// 直方图分位片段串（全程累计、桶内估计）
 std::string FormatHistogramQuantileParts(const LatencyHistogram &hist, std::size_t op)
 {
     std::string s;
     for (std::size_t i = 0; i < kLatencyQuantileCount; ++i) {
         if (i > 0) { s += " "; }
         s += fmt::format("{}={}", kLatencyQuantileLabels[i],
-                         FormatLatency(hist.QuantileUs(op, kLatencyQuantiles[i]) * 1000.0));
+                         FormatLatency(hist.QuantileNs(op, kLatencyQuantiles[i])));
     }
     return s;
 }
@@ -152,21 +153,17 @@ MetricsTotals MetricsManager::AggregateTotals() const
     return totals;
 }
 
-LatencyHistogram MetricsManager::AggregateHistogram() const
-{
-    LatencyHistogram hist;
-    for (const MetricsCollector *collector : collectors_) { collector->AppendHistogram(hist); }
-    return hist;
-}
-
-MetricsSnapshot MetricsManager::CollectSnapshot() const
+MetricsSnapshot MetricsManager::CollectSnapshot(bool includeSamples) const
 {
     MetricsSnapshot snapshot;
     snapshot.clientId = clientId_;
     for (const MetricsCollector *collector : collectors_) {
         snapshot.totals += collector->GetTotals();
-        collector->AppendLatencySamplesUs(snapshot.latencySamplesUs);
-        collector->AppendHistogram(snapshot.histogram);
+        snapshot.latencyBreakdown = snapshot.latencyBreakdown || collector->HasLatencyBreakdown();
+        for (std::size_t stage = 0; stage < kLatencyStageCount; ++stage) {
+            collector->AppendLatencySnapshot(static_cast<LatencyStage>(stage),
+                                             snapshot.latencies[stage], includeSamples);
+        }
     }
     snapshot.uptimeSecs =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime_).count();
@@ -202,39 +199,42 @@ void MetricsManager::OutputWindow(const MetricsTotals &last, const MetricsTotals
 
 void MetricsManager::OutputLatencyPercentiles() const
 {
-    const MetricsSnapshot snapshot = CollectSnapshot();
-    std::string parts[kOpTypeCount];
-    std::vector<std::uint32_t> all;
-    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-        // 样本副本参与排序（快照只读）
-        std::vector<std::uint32_t> samples = snapshot.latencySamplesUs[op];
-        double avgUs = 0.0;
-        std::uint64_t quantilesUs[kLatencyQuantileCount] = {};
-        const bool has = ComputeRollingStats(samples, avgUs, quantilesUs);
-        parts[op] = has ? fmt::format("avg={} {}", FormatLatency(avgUs * 1000.0),
-                                      FormatQuantileParts(quantilesUs))
-                        : std::string("-");
-        all.insert(all.end(), samples.begin(), samples.end());
-    }
-    double totalAvgUs = 0.0;
-    std::uint64_t totalQuantilesUs[kLatencyQuantileCount] = {};
-    const bool hasTotal = ComputeRollingStats(all, totalAvgUs, totalQuantilesUs);
-    // 滚动最近样本口径（每执行器每接口 8192 个），非全程精确值
-    LOG_INFO("Latency [{}s] total: {} (rolling, task-level)", p99IntervalSecs_,
-             hasTotal ? fmt::format("avg={} {}", FormatLatency(totalAvgUs * 1000.0),
-                                    FormatQuantileParts(totalQuantilesUs))
-                      : std::string("-"));
-    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-        if (parts[op] == "-") { continue; }
-        LOG_INFO("Latency [{}s] {}: {} (rolling, task-level)", p99IntervalSecs_, kOpNames[op],
-                 parts[op]);
+    MetricsSnapshot snapshot = CollectSnapshot();
+    const std::size_t stageCount = snapshot.latencyBreakdown ? kLatencyStageCount : 1;
+    for (std::size_t stage = 0; stage < stageCount; ++stage) {
+        std::string parts[kOpTypeCount];
+        std::vector<std::uint64_t> all;
+        for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+            auto &samples = snapshot.latencies[stage].samplesNs[op];
+            double avgNs = 0.0;
+            std::uint64_t quantilesNs[kLatencyQuantileCount] = {};
+            if (!ComputeRollingStats(samples, avgNs, quantilesNs)) { continue; }
+            parts[op] =
+                fmt::format("avg={} {}", FormatLatency(avgNs), FormatQuantileParts(quantilesNs));
+            all.insert(all.end(), samples.begin(), samples.end());
+        }
+        double totalAvgNs = 0.0;
+        std::uint64_t totalQuantilesNs[kLatencyQuantileCount] = {};
+        const bool hasTotal = ComputeRollingStats(all, totalAvgNs, totalQuantilesNs);
+        const std::string prefix = stage == 0 ? "" : std::string(kLatencyStageNames[stage]) + " ";
+        if (stage == 0 || hasTotal) {
+            LOG_INFO("Latency [{}s] {}total: {} (rolling, task-level)", p99IntervalSecs_, prefix,
+                     hasTotal ? fmt::format("avg={} {}", FormatLatency(totalAvgNs),
+                                            FormatQuantileParts(totalQuantilesNs))
+                              : std::string("-"));
+        }
+        for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+            if (parts[op].empty()) { continue; }
+            LOG_INFO("Latency [{}s] {}{}: {} (rolling, task-level)", p99IntervalSecs_, prefix,
+                     kOpNames[op], parts[op]);
+        }
     }
 }
 
 void MetricsManager::OutputTotal() const
 {
-    const MetricsTotals totals = AggregateTotals();
-    const LatencyHistogram hist = AggregateHistogram();
+    const MetricsSnapshot snapshot = CollectSnapshot(false);
+    const MetricsTotals &totals = snapshot.totals;
     const double durationSecs =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime_).count();
     const double avgSeconds = durationSecs > 0.0 ? durationSecs : 1.0;
@@ -254,21 +254,34 @@ void MetricsManager::OutputTotal() const
         totals.notFound);
     LOG_INFO("Scheduler metrics total: duration={:.1f}s avg IOPS={:.0f} peak window IOPS={} (1s)",
              durationSecs, static_cast<double>(totals.ops) / avgSeconds, peakWindowOps_);
-    // 跨接口合并直方图（并入 byOp[0]）供 total 分位
-    LatencyHistogram totalHist;
-    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-        for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
-            totalHist.byOp[0][b] += hist.byOp[op][b];
+    const std::size_t stageCount = snapshot.latencyBreakdown ? kLatencyStageCount : 1;
+    for (std::size_t stage = 0; stage < stageCount; ++stage) {
+        const auto &latency = snapshot.latencies[stage];
+        LatencyHistogram totalHist;
+        std::uint64_t totalCount = 0;
+        std::uint64_t totalNs = 0;
+        for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+            totalCount += latency.countByOp[op];
+            totalNs += latency.sumNsByOp[op];
+            for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
+                totalHist.byOp[0][b] += latency.histogram.byOp[op][b];
+            }
         }
-    }
-    LOG_INFO("Latency total (full-run): avg={} {} (exact, task-level)", ttft,
-             FormatHistogramQuantileParts(totalHist, 0));
-    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-        if (totals.tasksByOp[op] == 0) { continue; }
-        const std::string opAvg =
-            FormatLatency(static_cast<double>(totals.latencyNsByOp[op]) / totals.tasksByOp[op]);
-        LOG_INFO("Latency {} (full-run): avg={} {} (exact, task-level)", kOpNames[op], opAvg,
-                 FormatHistogramQuantileParts(hist, op));
+        const std::string prefix = stage == 0 ? "" : std::string(kLatencyStageNames[stage]) + " ";
+        if (totalCount > 0) {
+            LOG_INFO("Latency {}total (full-run): avg={} {} (histogram estimate, task-level)",
+                     prefix, FormatLatency(static_cast<double>(totalNs) / totalCount),
+                     FormatHistogramQuantileParts(totalHist, 0));
+        } else if (stage == 0) {
+            LOG_INFO("Latency total (full-run): avg=- (no samples, task-level)");
+        }
+        for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+            if (latency.countByOp[op] == 0) { continue; }
+            const auto avg =
+                FormatLatency(static_cast<double>(latency.sumNsByOp[op]) / latency.countByOp[op]);
+            LOG_INFO("Latency {}{} (full-run): avg={} {} (histogram estimate, task-level)", prefix,
+                     kOpNames[op], avg, FormatHistogramQuantileParts(latency.histogram, op));
+        }
     }
     // 分接口行：全程有操作的接口才输出
     for (std::size_t op = 0; op < kOpTypeCount; ++op) {
