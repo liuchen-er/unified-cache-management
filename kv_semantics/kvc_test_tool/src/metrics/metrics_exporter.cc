@@ -162,6 +162,16 @@ void RenderLatencyHistogram(std::string &text, const LatencySnapshot &latency, c
     }
 }
 
+void RenderLatencyMaximum(std::string &text, const LatencySnapshot &latency, const char *metric,
+                          const char *stage)
+{
+    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+        if (latency.countByOp[op] == 0) { continue; }
+        text += fmt::format("{}{{{}}} {:.17g}\n", metric, LatencyLabels(op, stage),
+                            static_cast<double>(latency.maxNsByOp[op]) / 1e9);
+    }
+}
+
 }  // namespace
 
 std::string RenderPrometheusText(MetricsSnapshot snapshot)
@@ -177,6 +187,9 @@ std::string RenderPrometheusText(MetricsSnapshot snapshot)
     text += "# HELP kvc_tt_io_duration_full_seconds Full-run task-level IO latency histogram.\n";
     text += "# TYPE kvc_tt_io_duration_full_seconds histogram\n";
     RenderLatencyHistogram(text, e2e, "kvc_tt_io_duration_full_seconds", nullptr);
+    text += "# HELP kvc_tt_io_duration_max_seconds Maximum E2E task latency since start.\n";
+    text += "# TYPE kvc_tt_io_duration_max_seconds gauge\n";
+    RenderLatencyMaximum(text, e2e, "kvc_tt_io_duration_max_seconds", nullptr);
 
     if (snapshot.latencyBreakdown) {
         text +=
@@ -193,6 +206,13 @@ std::string RenderPrometheusText(MetricsSnapshot snapshot)
         for (std::size_t stage = 1; stage < kLatencyStageCount; ++stage) {
             RenderLatencyHistogram(text, snapshot.latencies[stage],
                                    "kvc_tt_api_duration_full_seconds", kLatencyStageNames[stage]);
+        }
+        text +=
+            "# HELP kvc_tt_api_duration_max_seconds Maximum API round-trip latency since start.\n";
+        text += "# TYPE kvc_tt_api_duration_max_seconds gauge\n";
+        for (std::size_t stage = 1; stage < kLatencyStageCount; ++stage) {
+            RenderLatencyMaximum(text, snapshot.latencies[stage], "kvc_tt_api_duration_max_seconds",
+                                 kLatencyStageNames[stage]);
         }
     }
     // ---- counter 族：分接口操作数与流量 ----

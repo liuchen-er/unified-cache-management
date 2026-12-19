@@ -42,6 +42,7 @@ MetricsCollector::LatencyRecorder::LatencyRecorder()
     for (std::size_t op = 0; op < kOpTypeCount; ++op) {
         count_[op].store(0, std::memory_order_relaxed);
         sumNs_[op].store(0, std::memory_order_relaxed);
+        maxNs_[op].store(0, std::memory_order_relaxed);
         for (auto &bucket : buckets_[op]) { bucket.store(0, std::memory_order_relaxed); }
         samples_[op] = std::vector<std::atomic<std::uint64_t>>(kLatencySampleCapacityPerOp);
         for (auto &sample : samples_[op]) { sample.store(0, std::memory_order_relaxed); }
@@ -54,6 +55,9 @@ void MetricsCollector::LatencyRecorder::Record(std::size_t op, std::uint64_t ns)
     samples_[op][count % kLatencySampleCapacityPerOp].store(ns, std::memory_order_relaxed);
     AddCounter(buckets_[op][LatencyBucketIndex(ns)], 1);
     AddCounter(sumNs_[op], ns);
+    if (ns > maxNs_[op].load(std::memory_order_relaxed)) {
+        maxNs_[op].store(ns, std::memory_order_relaxed);
+    }
     count_[op].store(count + 1, std::memory_order_release);
 }
 
@@ -74,6 +78,7 @@ void MetricsCollector::LatencyRecorder::AppendSnapshot(LatencySnapshot &out,
         const std::uint64_t count = Count(op);
         out.countByOp[op] += count;
         out.sumNsByOp[op] += SumNs(op);
+        out.maxNsByOp[op] = std::max(out.maxNsByOp[op], maxNs_[op].load(std::memory_order_relaxed));
         for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
             out.histogram.byOp[op][b] += buckets_[op][b].load(std::memory_order_relaxed);
         }

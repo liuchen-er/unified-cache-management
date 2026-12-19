@@ -43,11 +43,11 @@ constexpr std::size_t kLatencyStageCount = 3;
 const char *const kLatencyStageNames[kLatencyStageCount] = {"e2e", "submit", "wait"};
 
 // 日志与 exporter 共用的分位点集（任务级 submit→completion 口径）
-constexpr double kLatencyQuantiles[] = {0.5, 0.9, 0.95, 0.99, 0.999, 0.9999, 0.99999};
+constexpr double kLatencyQuantiles[] = {0.5, 0.9, 0.95, 0.99, 0.999, 0.9999, 0.99999, 1.0};
 constexpr std::size_t kLatencyQuantileCount =
     sizeof(kLatencyQuantiles) / sizeof(kLatencyQuantiles[0]);
 const char *const kLatencyQuantileLabels[kLatencyQuantileCount] = {
-    "P50", "P90", "P95", "P99", "P99.9", "P99.99", "P99.999"};
+    "P50", "P90", "P95", "P99", "P99.9", "P99.99", "P99.999", "max"};
 
 // 纳秒对数分桶。保留原 128 个微秒以上边界，向下扩展 40 桶并单独统计溢出样本。
 constexpr std::size_t kLatencyBucketsPerOctave = 4;
@@ -124,6 +124,7 @@ struct LatencyHistogram {
 struct LatencySnapshot {
     std::uint64_t countByOp[kOpTypeCount] = {};
     std::uint64_t sumNsByOp[kOpTypeCount] = {};
+    std::uint64_t maxNsByOp[kOpTypeCount] = {};
     std::vector<std::uint64_t> samplesNs[kOpTypeCount];
     LatencyHistogram histogram;
 };

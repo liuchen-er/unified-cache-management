@@ -62,6 +62,7 @@ private:
         std::vector<std::atomic<std::uint64_t>> samples_[kOpTypeCount];
         std::atomic<std::uint64_t> count_[kOpTypeCount];
         std::atomic<std::uint64_t> sumNs_[kOpTypeCount];
+        std::atomic<std::uint64_t> maxNs_[kOpTypeCount];
         std::atomic<std::uint64_t> buckets_[kOpTypeCount][kLatencyBucketCount];
     };
 

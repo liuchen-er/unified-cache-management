@@ -134,6 +134,7 @@ bool Executor::Submit(OpType op, const Request &request, kv::TaskId &taskId, std
                                            ? request.keys.size()
                                            : request.entries.size();
         metrics_.RecordTask(op, entryCount, 0, false, 0);
+        metrics_.RecordOutcome(entryCount, 0);
         return false;
     }
     return true;
@@ -154,6 +155,7 @@ bool Executor::Complete(OpType op, const Request &request, kv::TaskId taskId, st
                                            ? request.keys.size()
                                            : request.entries.size();
         metrics_.RecordTask(op, entryCount, 0, false, 0);
+        metrics_.RecordOutcome(entryCount, 0);
         return false;
     }
     const std::int64_t latencyNs = timing.endNs - startNs;

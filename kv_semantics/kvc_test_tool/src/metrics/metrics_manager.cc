@@ -80,13 +80,17 @@ bool ComputeRollingStats(std::vector<std::uint64_t> &samples, double &avgNs,
 }
 
 // 直方图分位片段串（全程累计、桶内估计）
-std::string FormatHistogramQuantileParts(const LatencyHistogram &hist, std::size_t op)
+std::string FormatHistogramQuantileParts(const LatencyHistogram &hist, std::size_t op,
+                                         std::uint64_t maxNs)
 {
     std::string s;
     for (std::size_t i = 0; i < kLatencyQuantileCount; ++i) {
         if (i > 0) { s += " "; }
-        s += fmt::format("{}={}", kLatencyQuantileLabels[i],
-                         FormatLatency(hist.QuantileNs(op, kLatencyQuantiles[i])));
+        const double ns =
+            kLatencyQuantiles[i] == 1.0
+                ? static_cast<double>(maxNs)
+                : std::min(static_cast<double>(maxNs), hist.QuantileNs(op, kLatencyQuantiles[i]));
+        s += fmt::format("{}={}", kLatencyQuantileLabels[i], FormatLatency(ns));
     }
     return s;
 }
@@ -260,9 +264,11 @@ void MetricsManager::OutputTotal() const
         LatencyHistogram totalHist;
         std::uint64_t totalCount = 0;
         std::uint64_t totalNs = 0;
+        std::uint64_t maxNs = 0;
         for (std::size_t op = 0; op < kOpTypeCount; ++op) {
             totalCount += latency.countByOp[op];
             totalNs += latency.sumNsByOp[op];
+            maxNs = std::max(maxNs, latency.maxNsByOp[op]);
             for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
                 totalHist.byOp[0][b] += latency.histogram.byOp[op][b];
             }
@@ -271,7 +277,7 @@ void MetricsManager::OutputTotal() const
         if (totalCount > 0) {
             LOG_INFO("Latency {}total (full-run): avg={} {} (histogram estimate, task-level)",
                      prefix, FormatLatency(static_cast<double>(totalNs) / totalCount),
-                     FormatHistogramQuantileParts(totalHist, 0));
+                     FormatHistogramQuantileParts(totalHist, 0, maxNs));
         } else if (stage == 0) {
             LOG_INFO("Latency total (full-run): avg=- (no samples, task-level)");
         }
@@ -280,7 +286,8 @@ void MetricsManager::OutputTotal() const
             const auto avg =
                 FormatLatency(static_cast<double>(latency.sumNsByOp[op]) / latency.countByOp[op]);
             LOG_INFO("Latency {}{} (full-run): avg={} {} (histogram estimate, task-level)", prefix,
-                     kOpNames[op], avg, FormatHistogramQuantileParts(latency.histogram, op));
+                     kOpNames[op], avg,
+                     FormatHistogramQuantileParts(latency.histogram, op, latency.maxNsByOp[op]));
         }
     }
     // 分接口行：全程有操作的接口才输出
