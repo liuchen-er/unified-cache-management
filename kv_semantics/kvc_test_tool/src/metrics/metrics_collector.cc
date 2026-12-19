@@ -40,55 +40,73 @@ MetricsCollector::LatencyRecorder::LatencyRecorder()
 {
     (void)LatencyBucketBoundsNs();
     for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+        started_[op].store(0, std::memory_order_relaxed);
         count_[op].store(0, std::memory_order_relaxed);
-        sumNs_[op].store(0, std::memory_order_relaxed);
+        ioCount_[op].store(0, std::memory_order_relaxed);
+        weightedSumNs_[op].store(0.0, std::memory_order_relaxed);
         maxNs_[op].store(0, std::memory_order_relaxed);
         for (auto &bucket : buckets_[op]) { bucket.store(0, std::memory_order_relaxed); }
-        samples_[op] = std::vector<std::atomic<std::uint64_t>>(kLatencySampleCapacityPerOp);
-        for (auto &sample : samples_[op]) { sample.store(0, std::memory_order_relaxed); }
+        samples_[op] = std::vector<AtomicSample>(kLatencySampleCapacityPerOp);
     }
 }
 
-void MetricsCollector::LatencyRecorder::Record(std::size_t op, std::uint64_t ns)
+void MetricsCollector::LatencyRecorder::Record(std::size_t op, std::uint64_t ns,
+                                               std::uint64_t ioCount)
 {
     const std::uint64_t count = count_[op].load(std::memory_order_relaxed);
-    samples_[op][count % kLatencySampleCapacityPerOp].store(ns, std::memory_order_relaxed);
-    AddCounter(buckets_[op][LatencyBucketIndex(ns)], 1);
-    AddCounter(sumNs_[op], ns);
+    started_[op].store(count + 1, std::memory_order_relaxed);
+    auto &slot = samples_[op][count % kLatencySampleCapacityPerOp];
+    slot.ns.store(ns, std::memory_order_release);
+    slot.ioCount.store(ioCount, std::memory_order_release);
+    AddCounter(buckets_[op][LatencyBucketIndex(ns)], ioCount);
+    AddCounter(ioCount_[op], ioCount);
+    weightedSumNs_[op].store(weightedSumNs_[op].load(std::memory_order_relaxed) +
+                                 static_cast<double>(ns) * static_cast<double>(ioCount),
+                             std::memory_order_relaxed);
     if (ns > maxNs_[op].load(std::memory_order_relaxed)) {
         maxNs_[op].store(ns, std::memory_order_relaxed);
     }
     count_[op].store(count + 1, std::memory_order_release);
 }
 
-std::uint64_t MetricsCollector::LatencyRecorder::Count(std::size_t op) const
+std::uint64_t MetricsCollector::LatencyRecorder::BatchCount(std::size_t op) const
 {
     return count_[op].load(std::memory_order_acquire);
 }
 
-std::uint64_t MetricsCollector::LatencyRecorder::SumNs(std::size_t op) const
+std::uint64_t MetricsCollector::LatencyRecorder::IoCount(std::size_t op) const
 {
-    return sumNs_[op].load(std::memory_order_relaxed);
+    return ioCount_[op].load(std::memory_order_relaxed);
+}
+
+double MetricsCollector::LatencyRecorder::WeightedSumNs(std::size_t op) const
+{
+    return weightedSumNs_[op].load(std::memory_order_relaxed);
 }
 
 void MetricsCollector::LatencyRecorder::AppendSnapshot(LatencySnapshot &out,
                                                        bool includeSamples) const
 {
     for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-        const std::uint64_t count = Count(op);
-        out.countByOp[op] += count;
-        out.sumNsByOp[op] += SumNs(op);
+        const std::uint64_t count = BatchCount(op);
+        out.batchCountByOp[op] += count;
+        out.ioCountByOp[op] += IoCount(op);
+        out.weightedSumNsByOp[op] += WeightedSumNs(op);
         out.maxNsByOp[op] = std::max(out.maxNsByOp[op], maxNs_[op].load(std::memory_order_relaxed));
         for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
             out.histogram.byOp[op][b] += buckets_[op][b].load(std::memory_order_relaxed);
         }
         if (!includeSamples || count == 0) { continue; }
         const auto size = std::min<std::uint64_t>(count, kLatencySampleCapacityPerOp);
-        auto &samples = out.samplesNs[op];
-        // 槽位可能在快照期间被新样本覆盖，原子读取保证无竞争及无撕裂值。
+        auto &samples = out.samples[op];
+        // 每个字段发布前已标记 started；读取到新字段时随后必能观察到覆盖，丢弃该槽位。
         for (std::uint64_t i = count - size; i < count; ++i) {
-            samples.push_back(
-                samples_[op][i % kLatencySampleCapacityPerOp].load(std::memory_order_relaxed));
+            const auto &slot = samples_[op][i % kLatencySampleCapacityPerOp];
+            const LatencySample sample{slot.ns.load(std::memory_order_acquire),
+                                       slot.ioCount.load(std::memory_order_acquire)};
+            if (started_[op].load(std::memory_order_acquire) - i <= kLatencySampleCapacityPerOp) {
+                samples.push_back(sample);
+            }
         }
     }
 }
@@ -114,11 +132,13 @@ bool MetricsCollector::HasLatencyBreakdown() const
     return latencies_[static_cast<std::size_t>(LatencyStage::SUBMIT)] != nullptr;
 }
 
-void MetricsCollector::RecordStageLatency(OpType op, LatencyStage stage, std::int64_t latencyNs)
+void MetricsCollector::RecordStageLatency(OpType op, LatencyStage stage, std::int64_t latencyNs,
+                                          std::size_t entryCount)
 {
     auto &recorder = latencies_[static_cast<std::size_t>(stage)];
-    if (recorder != nullptr) {
-        recorder->Record(static_cast<std::size_t>(op), static_cast<std::uint64_t>(latencyNs));
+    if (recorder != nullptr && entryCount != 0) {
+        recorder->Record(static_cast<std::size_t>(op), static_cast<std::uint64_t>(latencyNs),
+                         entryCount);
     }
 }
 
@@ -130,7 +150,7 @@ void MetricsCollector::RecordTask(OpType op, std::size_t entryCount, std::uint64
     AddCounter(bytes_, bytes);
     AddCounter(opsByOp_[bucket], entryCount);
     AddCounter(bytesByOp_[bucket], bytes);
-    if (taskCompleted) { RecordStageLatency(op, LatencyStage::E2E, latencyNs); }
+    if (taskCompleted) { RecordStageLatency(op, LatencyStage::E2E, latencyNs, entryCount); }
 }
 
 void MetricsCollector::RecordOutcome(std::size_t errors, std::size_t notFound)
@@ -150,10 +170,12 @@ MetricsTotals MetricsCollector::GetTotals() const
     for (std::size_t op = 0; op < kOpTypeCount; ++op) {
         totals.opsByOp[op] = opsByOp_[op].load(std::memory_order_relaxed);
         totals.bytesByOp[op] = bytesByOp_[op].load(std::memory_order_relaxed);
-        totals.tasksByOp[op] = e2e->Count(op);
-        totals.latencyNsByOp[op] = e2e->SumNs(op);
+        totals.tasksByOp[op] = e2e->BatchCount(op);
+        totals.latencyIoCountByOp[op] = e2e->IoCount(op);
+        totals.weightedLatencyNsByOp[op] = e2e->WeightedSumNs(op);
         totals.tasks += totals.tasksByOp[op];
-        totals.latencyNs += totals.latencyNsByOp[op];
+        totals.latencyIoCount += totals.latencyIoCountByOp[op];
+        totals.weightedLatencyNs += totals.weightedLatencyNsByOp[op];
     }
     return totals;
 }

@@ -106,12 +106,30 @@ void AppendClientIdLabel(std::string &text, const std::string &clientId)
 
 }  // namespace
 
-std::uint64_t SortedLatencyQuantileNs(const std::vector<std::uint64_t> &samples, double quantile)
+bool ComputeRollingLatencyStats(std::vector<LatencySample> &samples, double &avgNs,
+                                std::uint64_t (&quantilesNs)[kLatencyQuantileCount])
 {
-    if (samples.empty()) { return 0; }
-    const auto rank = static_cast<std::size_t>(std::ceil(quantile * samples.size()));
-    const auto index = std::max<std::size_t>(1, std::min(rank, samples.size()));
-    return samples[index - 1];
+    std::uint64_t ioCount = 0;
+    double weightedSumNs = 0.0;
+    for (const auto &sample : samples) {
+        ioCount += sample.ioCount;
+        weightedSumNs += static_cast<double>(sample.ns) * static_cast<double>(sample.ioCount);
+    }
+    if (ioCount == 0) { return false; }
+    avgNs = weightedSumNs / static_cast<double>(ioCount);
+    std::sort(samples.begin(), samples.end(),
+              [](const LatencySample &a, const LatencySample &b) { return a.ns < b.ns; });
+    std::uint64_t ranks[kLatencyQuantileCount];
+    for (std::size_t i = 0; i < kLatencyQuantileCount; ++i) {
+        ranks[i] = LatencyQuantileRank(ioCount, kLatencyQuantiles[i]);
+    }
+    std::uint64_t seen = 0;
+    std::size_t q = 0;
+    for (const auto &sample : samples) {
+        seen += sample.ioCount;
+        while (q < kLatencyQuantileCount && seen >= ranks[q]) { quantilesNs[q++] = sample.ns; }
+    }
+    return true;
 }
 
 namespace {
@@ -128,17 +146,19 @@ void RenderLatencySummary(std::string &text, LatencySnapshot &latency, const cha
 {
     for (std::size_t op = 0; op < kOpTypeCount; ++op) {
         const auto labels = LatencyLabels(op, stage);
-        auto &samples = latency.samplesNs[op];
-        if (!samples.empty()) {
-            std::sort(samples.begin(), samples.end());
-            for (const double q : kLatencyQuantiles) {
-                text += fmt::format("{}{{{},quantile=\"{}\"}} {:.12g}\n", metric, labels, q,
-                                    static_cast<double>(SortedLatencyQuantileNs(samples, q)) / 1e9);
+        auto &samples = latency.samples[op];
+        double avgNs = 0.0;
+        std::uint64_t quantilesNs[kLatencyQuantileCount] = {};
+        if (ComputeRollingLatencyStats(samples, avgNs, quantilesNs)) {
+            for (std::size_t i = 0; i < kLatencyQuantileCount; ++i) {
+                text +=
+                    fmt::format("{}{{{},quantile=\"{}\"}} {:.12g}\n", metric, labels,
+                                kLatencyQuantiles[i], static_cast<double>(quantilesNs[i]) / 1e9);
             }
         }
         text += fmt::format("{}_sum{{{}}} {:.17g}\n", metric, labels,
-                            static_cast<double>(latency.sumNsByOp[op]) / 1e9);
-        text += fmt::format("{}_count{{{}}} {}\n", metric, labels, latency.countByOp[op]);
+                            latency.weightedSumNsByOp[op] / 1e9);
+        text += fmt::format("{}_count{{{}}} {}\n", metric, labels, latency.ioCountByOp[op]);
     }
 }
 
@@ -157,7 +177,7 @@ void RenderLatencyHistogram(std::string &text, const LatencySnapshot &latency, c
         const auto count = cumulative + latency.histogram.byOp[op][kLatencyFiniteBucketCount];
         text += fmt::format("{}_bucket{{{},le=\"+Inf\"}} {}\n", metric, labels, count);
         text += fmt::format("{}_sum{{{}}} {:.17g}\n", metric, labels,
-                            static_cast<double>(latency.sumNsByOp[op]) / 1e9);
+                            latency.weightedSumNsByOp[op] / 1e9);
         text += fmt::format("{}_count{{{}}} {}\n", metric, labels, count);
     }
 }
@@ -166,9 +186,18 @@ void RenderLatencyMaximum(std::string &text, const LatencySnapshot &latency, con
                           const char *stage)
 {
     for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-        if (latency.countByOp[op] == 0) { continue; }
+        if (latency.ioCountByOp[op] == 0) { continue; }
         text += fmt::format("{}{{{}}} {:.17g}\n", metric, LatencyLabels(op, stage),
                             static_cast<double>(latency.maxNsByOp[op]) / 1e9);
+    }
+}
+
+void RenderBatchCount(std::string &text, const LatencySnapshot &latency, const char *metric,
+                      const char *stage)
+{
+    for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+        text += fmt::format("{}{{{}}} {}\n", metric, LatencyLabels(op, stage),
+                            latency.batchCountByOp[op]);
     }
 }
 
@@ -180,28 +209,36 @@ std::string RenderPrometheusText(MetricsSnapshot snapshot)
     text.reserve(32768);
     auto &e2e = snapshot.latencies[static_cast<std::size_t>(LatencyStage::E2E)];
     text +=
-        "# HELP kvc_tt_io_duration_seconds Task-level IO latency (API submit entry to Wait return)"
-        " by operation, rolling-sample approximated quantiles.\n";
+        "# HELP kvc_tt_io_duration_seconds Key-weighted E2E batch latency (API submit entry to "
+        "Wait return)"
+        " by operation, rolling quantiles.\n";
     text += "# TYPE kvc_tt_io_duration_seconds summary\n";
     RenderLatencySummary(text, e2e, "kvc_tt_io_duration_seconds", nullptr);
-    text += "# HELP kvc_tt_io_duration_full_seconds Full-run task-level IO latency histogram.\n";
+    text +=
+        "# HELP kvc_tt_io_duration_full_seconds Full-run key-weighted E2E batch latency "
+        "histogram.\n";
     text += "# TYPE kvc_tt_io_duration_full_seconds histogram\n";
     RenderLatencyHistogram(text, e2e, "kvc_tt_io_duration_full_seconds", nullptr);
     text += "# HELP kvc_tt_io_duration_max_seconds Maximum E2E task latency since start.\n";
     text += "# TYPE kvc_tt_io_duration_max_seconds gauge\n";
     RenderLatencyMaximum(text, e2e, "kvc_tt_io_duration_max_seconds", nullptr);
+    text += "# HELP kvc_tt_batches_total Batches with a returned task result.\n";
+    text += "# TYPE kvc_tt_batches_total counter\n";
+    RenderBatchCount(text, e2e, "kvc_tt_batches_total", nullptr);
 
     if (snapshot.latencyBreakdown) {
         text +=
-            "# HELP kvc_tt_api_duration_seconds Submit and Wait API round-trip latency by"
-            " operation and stage, rolling-sample approximated quantiles.\n";
+            "# HELP kvc_tt_api_duration_seconds Key-weighted Submit and Wait batch API round-trip "
+            "latency"
+            " by operation and stage, rolling quantiles.\n";
         text += "# TYPE kvc_tt_api_duration_seconds summary\n";
         for (std::size_t stage = 1; stage < kLatencyStageCount; ++stage) {
             RenderLatencySummary(text, snapshot.latencies[stage], "kvc_tt_api_duration_seconds",
                                  kLatencyStageNames[stage]);
         }
         text +=
-            "# HELP kvc_tt_api_duration_full_seconds Full-run API round-trip latency histogram.\n";
+            "# HELP kvc_tt_api_duration_full_seconds Full-run key-weighted API round-trip latency "
+            "histogram.\n";
         text += "# TYPE kvc_tt_api_duration_full_seconds histogram\n";
         for (std::size_t stage = 1; stage < kLatencyStageCount; ++stage) {
             RenderLatencyHistogram(text, snapshot.latencies[stage],
@@ -213,6 +250,12 @@ std::string RenderPrometheusText(MetricsSnapshot snapshot)
         for (std::size_t stage = 1; stage < kLatencyStageCount; ++stage) {
             RenderLatencyMaximum(text, snapshot.latencies[stage], "kvc_tt_api_duration_max_seconds",
                                  kLatencyStageNames[stage]);
+        }
+        text += "# HELP kvc_tt_api_calls_total Returned Submit and Wait API calls by operation.\n";
+        text += "# TYPE kvc_tt_api_calls_total counter\n";
+        for (std::size_t stage = 1; stage < kLatencyStageCount; ++stage) {
+            RenderBatchCount(text, snapshot.latencies[stage], "kvc_tt_api_calls_total",
+                             kLatencyStageNames[stage]);
         }
     }
     // ---- counter 族：分接口操作数与流量 ----

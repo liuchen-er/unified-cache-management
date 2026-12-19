@@ -125,14 +125,14 @@ bool Executor::Submit(OpType op, const Request &request, kv::TaskId &taskId, std
             break;
     }
     startNs = timing.startNs;
+    const std::size_t entryCount = (op == OpType::QUERY || op == OpType::DELETE)
+                                       ? request.keys.size()
+                                       : request.entries.size();
     if (latencyBreakdown_ && timing.endNs != 0) {
-        metrics_.RecordStageLatency(op, LatencyStage::SUBMIT, timing.endNs - startNs);
+        metrics_.RecordStageLatency(op, LatencyStage::SUBMIT, timing.endNs - startNs, entryCount);
     }
     if (!submitted) {
         LOG_ERROR("Executor: task submit failed: {}", err);
-        const std::size_t entryCount = (op == OpType::QUERY || op == OpType::DELETE)
-                                           ? request.keys.size()
-                                           : request.entries.size();
         metrics_.RecordTask(op, entryCount, 0, false, 0);
         metrics_.RecordOutcome(entryCount, 0);
         return false;
@@ -146,14 +146,15 @@ bool Executor::Complete(OpType op, const Request &request, kv::TaskId taskId, st
     kv::TaskResult result;
     ApiCallTiming timing{latencyBreakdown_};
     const bool waited = client_->Wait(taskId, 0, result, timing, err);
+    const std::size_t entryCount = (op == OpType::QUERY || op == OpType::DELETE)
+                                       ? request.keys.size()
+                                       : request.entries.size();
     if (latencyBreakdown_ && timing.endNs != 0) {
-        metrics_.RecordStageLatency(op, LatencyStage::WAIT, timing.endNs - timing.startNs);
+        metrics_.RecordStageLatency(op, LatencyStage::WAIT, timing.endNs - timing.startNs,
+                                    entryCount);
     }
     if (!waited) {
         LOG_ERROR("Executor: task wait failed: {}", err);
-        const std::size_t entryCount = (op == OpType::QUERY || op == OpType::DELETE)
-                                           ? request.keys.size()
-                                           : request.entries.size();
         metrics_.RecordTask(op, entryCount, 0, false, 0);
         metrics_.RecordOutcome(entryCount, 0);
         return false;

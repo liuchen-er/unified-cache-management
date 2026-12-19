@@ -64,21 +64,6 @@ std::string FormatQuantileParts(const std::uint64_t (&quantilesNs)[kLatencyQuant
     return s;
 }
 
-// 每组快照只排序一次，复用有序样本计算全部分位点。
-bool ComputeRollingStats(std::vector<std::uint64_t> &samples, double &avgNs,
-                         std::uint64_t (&quantilesNs)[kLatencyQuantileCount])
-{
-    if (samples.empty()) { return false; }
-    double sum = 0.0;
-    for (const std::uint64_t ns : samples) { sum += static_cast<double>(ns); }
-    avgNs = sum / static_cast<double>(samples.size());
-    std::sort(samples.begin(), samples.end());
-    for (std::size_t i = 0; i < kLatencyQuantileCount; ++i) {
-        quantilesNs[i] = SortedLatencyQuantileNs(samples, kLatencyQuantiles[i]);
-    }
-    return true;
-}
-
 // 直方图分位片段串（全程累计、桶内估计）
 std::string FormatHistogramQuantileParts(const LatencyHistogram &hist, std::size_t op,
                                          std::uint64_t maxNs)
@@ -181,17 +166,19 @@ void MetricsManager::OutputWindow(const MetricsTotals &last, const MetricsTotals
 
     // IOPS/流量按名义周期秒折算；TTFT 与错误率按窗口内样本计算，无样本时占位 "-"
     const double seconds = static_cast<double>(kMetricsIntervalMs) / 1000.0;
-    const std::string ttft =
-        (window.tasks > 0) ? FormatLatency(static_cast<double>(window.latencyNs) / window.tasks)
-                           : std::string("-");
+    const std::string ttft = window.latencyIoCount > 0
+                                 ? FormatLatency(window.weightedLatencyNs / window.latencyIoCount)
+                                 : std::string("-");
     const std::string errorRate =
         (window.ops > 0)
             ? fmt::format("{:.2f}%", static_cast<double>(window.errors) / window.ops * 100.0)
             : std::string("-");
-    LOG_INFO("Scheduler metrics [{}s]: IOPS={:.0f} traffic={}/s TTFT={} error rate={} notfound={}",
-             kMetricsIntervalMs / 1000, static_cast<double>(window.ops) / seconds,
-             FormatBytes(static_cast<double>(window.bytes) / seconds), ttft, errorRate,
-             window.notFound);
+    LOG_INFO(
+        "Scheduler metrics [{}s]: IOPS={:.0f} traffic={}/s TTFT={} error rate={} notfound={} "
+        "latency_ios={}",
+        kMetricsIntervalMs / 1000, static_cast<double>(window.ops) / seconds,
+        FormatBytes(static_cast<double>(window.bytes) / seconds), ttft, errorRate, window.notFound,
+        window.latencyIoCount);
     // 分接口行：窗口内有增量的接口才输出（exist/delete 无载荷，流量恒 0）
     for (std::size_t op = 0; op < kOpTypeCount; ++op) {
         if (window.opsByOp[op] == 0) { continue; }
@@ -207,30 +194,31 @@ void MetricsManager::OutputLatencyPercentiles() const
     const std::size_t stageCount = snapshot.latencyBreakdown ? kLatencyStageCount : 1;
     for (std::size_t stage = 0; stage < stageCount; ++stage) {
         std::string parts[kOpTypeCount];
-        std::vector<std::uint64_t> all;
+        std::vector<LatencySample> all;
         for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-            auto &samples = snapshot.latencies[stage].samplesNs[op];
+            auto &samples = snapshot.latencies[stage].samples[op];
             double avgNs = 0.0;
             std::uint64_t quantilesNs[kLatencyQuantileCount] = {};
-            if (!ComputeRollingStats(samples, avgNs, quantilesNs)) { continue; }
+            if (!ComputeRollingLatencyStats(samples, avgNs, quantilesNs)) { continue; }
             parts[op] =
                 fmt::format("avg={} {}", FormatLatency(avgNs), FormatQuantileParts(quantilesNs));
             all.insert(all.end(), samples.begin(), samples.end());
         }
         double totalAvgNs = 0.0;
         std::uint64_t totalQuantilesNs[kLatencyQuantileCount] = {};
-        const bool hasTotal = ComputeRollingStats(all, totalAvgNs, totalQuantilesNs);
+        const bool hasTotal = ComputeRollingLatencyStats(all, totalAvgNs, totalQuantilesNs);
         const std::string prefix = stage == 0 ? "" : std::string(kLatencyStageNames[stage]) + " ";
         if (stage == 0 || hasTotal) {
-            LOG_INFO("Latency [{}s] {}total: {} (rolling, task-level)", p99IntervalSecs_, prefix,
+            LOG_INFO("Latency [{}s] {}total: {} (rolling, IO-weighted batch latency)",
+                     p99IntervalSecs_, prefix,
                      hasTotal ? fmt::format("avg={} {}", FormatLatency(totalAvgNs),
                                             FormatQuantileParts(totalQuantilesNs))
                               : std::string("-"));
         }
         for (std::size_t op = 0; op < kOpTypeCount; ++op) {
             if (parts[op].empty()) { continue; }
-            LOG_INFO("Latency [{}s] {}{}: {} (rolling, task-level)", p99IntervalSecs_, prefix,
-                     kOpNames[op], parts[op]);
+            LOG_INFO("Latency [{}s] {}{}: {} (rolling, IO-weighted batch latency)",
+                     p99IntervalSecs_, prefix, kOpNames[op], parts[op]);
         }
     }
 }
@@ -242,9 +230,9 @@ void MetricsManager::OutputTotal() const
     const double durationSecs =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime_).count();
     const double avgSeconds = durationSecs > 0.0 ? durationSecs : 1.0;
-    const std::string ttft =
-        (totals.tasks > 0) ? FormatLatency(static_cast<double>(totals.latencyNs) / totals.tasks)
-                           : std::string("-");
+    const std::string ttft = totals.latencyIoCount > 0
+                                 ? FormatLatency(totals.weightedLatencyNs / totals.latencyIoCount)
+                                 : std::string("-");
     const std::string errorRate =
         (totals.ops > 0)
             ? fmt::format("{:.2f}%", static_cast<double>(totals.errors) / totals.ops * 100.0)
@@ -253,9 +241,9 @@ void MetricsManager::OutputTotal() const
     LOG_INFO("===== Run summary =====");
     LOG_INFO(
         "Scheduler metrics total: ops={} traffic={} tasks={} avg TTFT={} error rate={} "
-        "notfound={}",
+        "notfound={} latency_ios={}",
         totals.ops, FormatBytes(static_cast<double>(totals.bytes)), totals.tasks, ttft, errorRate,
-        totals.notFound);
+        totals.notFound, totals.latencyIoCount);
     LOG_INFO("Scheduler metrics total: duration={:.1f}s avg IOPS={:.0f} peak window IOPS={} (1s)",
              durationSecs, static_cast<double>(totals.ops) / avgSeconds, peakWindowOps_);
     const std::size_t stageCount = snapshot.latencyBreakdown ? kLatencyStageCount : 1;
@@ -263,11 +251,11 @@ void MetricsManager::OutputTotal() const
         const auto &latency = snapshot.latencies[stage];
         LatencyHistogram totalHist;
         std::uint64_t totalCount = 0;
-        std::uint64_t totalNs = 0;
+        double totalNs = 0;
         std::uint64_t maxNs = 0;
         for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-            totalCount += latency.countByOp[op];
-            totalNs += latency.sumNsByOp[op];
+            totalCount += latency.ioCountByOp[op];
+            totalNs += latency.weightedSumNsByOp[op];
             maxNs = std::max(maxNs, latency.maxNsByOp[op]);
             for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
                 totalHist.byOp[0][b] += latency.histogram.byOp[op][b];
@@ -275,19 +263,22 @@ void MetricsManager::OutputTotal() const
         }
         const std::string prefix = stage == 0 ? "" : std::string(kLatencyStageNames[stage]) + " ";
         if (totalCount > 0) {
-            LOG_INFO("Latency {}total (full-run): avg={} {} (histogram estimate, task-level)",
-                     prefix, FormatLatency(static_cast<double>(totalNs) / totalCount),
-                     FormatHistogramQuantileParts(totalHist, 0, maxNs));
+            LOG_INFO(
+                "Latency {}total (full-run): avg={} {} (histogram estimate, IO-weighted batch "
+                "latency)",
+                prefix, FormatLatency(totalNs / totalCount),
+                FormatHistogramQuantileParts(totalHist, 0, maxNs));
         } else if (stage == 0) {
-            LOG_INFO("Latency total (full-run): avg=- (no samples, task-level)");
+            LOG_INFO("Latency total (full-run): avg=- (no samples, IO-weighted batch latency)");
         }
         for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-            if (latency.countByOp[op] == 0) { continue; }
-            const auto avg =
-                FormatLatency(static_cast<double>(latency.sumNsByOp[op]) / latency.countByOp[op]);
-            LOG_INFO("Latency {}{} (full-run): avg={} {} (histogram estimate, task-level)", prefix,
-                     kOpNames[op], avg,
-                     FormatHistogramQuantileParts(latency.histogram, op, latency.maxNsByOp[op]));
+            if (latency.ioCountByOp[op] == 0) { continue; }
+            const auto avg = FormatLatency(latency.weightedSumNsByOp[op] / latency.ioCountByOp[op]);
+            LOG_INFO(
+                "Latency {}{} (full-run): avg={} {} (histogram estimate, IO-weighted batch "
+                "latency)",
+                prefix, kOpNames[op], avg,
+                FormatHistogramQuantileParts(latency.histogram, op, latency.maxNsByOp[op]));
         }
     }
     // 分接口行：全程有操作的接口才输出

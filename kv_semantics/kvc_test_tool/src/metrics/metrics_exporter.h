@@ -32,8 +32,9 @@
 #include <vector>
 #include "metrics/metrics_types.h"
 
-/** 已升序排列的纳秒样本，nearest-rank 分位；空样本返回 0 */
-std::uint64_t SortedLatencyQuantileNs(const std::vector<std::uint64_t> &samples, double quantile);
+/** 一次排序计算 IO 加权均值及分位，样本为空返回 false */
+bool ComputeRollingLatencyStats(std::vector<LatencySample> &samples, double &avgNs,
+                                std::uint64_t (&quantilesNs)[kLatencyQuantileCount]);
 
 /** 聚合指标快照（调度器启动以来的累计口径，Prometheus 文本渲染输入） */
 struct MetricsSnapshot {

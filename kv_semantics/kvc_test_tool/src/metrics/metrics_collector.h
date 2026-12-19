@@ -37,7 +37,8 @@ public:
     MetricsCollector();
     void EnableLatencyBreakdown();  // 启动 worker 前调用
     bool HasLatencyBreakdown() const;
-    void RecordStageLatency(OpType op, LatencyStage stage, std::int64_t latencyNs);
+    void RecordStageLatency(OpType op, LatencyStage stage, std::int64_t latencyNs,
+                            std::size_t entryCount);
 
     /** entryCount 为全量口径（含未命中与失败）；bytes 仅成功 entry；taskCompleted=true 时 latencyNs
      * 计入样本 */
@@ -53,15 +54,22 @@ private:
     class LatencyRecorder {
     public:
         LatencyRecorder();
-        void Record(std::size_t op, std::uint64_t ns);
-        std::uint64_t Count(std::size_t op) const;
-        std::uint64_t SumNs(std::size_t op) const;
+        void Record(std::size_t op, std::uint64_t ns, std::uint64_t ioCount);
+        std::uint64_t BatchCount(std::size_t op) const;
+        std::uint64_t IoCount(std::size_t op) const;
+        double WeightedSumNs(std::size_t op) const;
         void AppendSnapshot(LatencySnapshot &out, bool includeSamples) const;
 
     private:
-        std::vector<std::atomic<std::uint64_t>> samples_[kOpTypeCount];
+        struct AtomicSample {
+            std::atomic<std::uint64_t> ns{0};
+            std::atomic<std::uint64_t> ioCount{0};
+        };
+        std::vector<AtomicSample> samples_[kOpTypeCount];
+        std::atomic<std::uint64_t> started_[kOpTypeCount];
         std::atomic<std::uint64_t> count_[kOpTypeCount];
-        std::atomic<std::uint64_t> sumNs_[kOpTypeCount];
+        std::atomic<std::uint64_t> ioCount_[kOpTypeCount];
+        std::atomic<double> weightedSumNs_[kOpTypeCount];
         std::atomic<std::uint64_t> maxNs_[kOpTypeCount];
         std::atomic<std::uint64_t> buckets_[kOpTypeCount][kLatencyBucketCount];
     };

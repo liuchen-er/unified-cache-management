@@ -29,7 +29,7 @@
 | `runtime` | 0 | 运行时长（秒）。0：循环模式，以 loop 为准，跑完 loop 圈即停；>0：限时模式，到达时间后退出（长稳测试用大秒值：86400=24h、604800=7d；任务流跑完一圈而时间未到则从头循环再跑，跑满即停） |
 | `loop` | 1 | 请求循环执行次数。runtime = 0 时生效，此时 loop 需大于 0 |
 | `ratelimit_mb` | 0（可配键） | 注入流量限速（MB/s）。0：不限速；>0：秒级时间窗控制——窗口内提交字节（任务 entry length 总和）达上限后阻塞等到下一秒再发；适配长稳测试的注入速率控制 |
-| `p99_interval_s` | 10（可配键） | 时延分位行打印间隔（秒）。0 禁用周期输出；>0 每 n 秒打印 total 与分接口的 avg、P50/P90/P95/P99/P99.9/P99.99/P99.999、max（每执行器、每接口、每延迟阶段保留最近 8192 个纳秒样本；Run summary 输出全程累计直方图估计的分位及实际最大值） |
+| `p99_interval_s` | 10（可配键） | 时延分位行打印间隔（秒）。0 禁用周期输出；>0 每 n 秒打印 total 与分接口的 IO 加权 avg、P50/P90/P95/P99/P99.9/P99.99/P99.999、max（每执行器、每接口、每阶段保留最近 8192 个 batch 的实际纳秒延迟和 key 数；Run summary 输出全程加权直方图估计的分位及实际最大值） |
 | `metrics_latency_breakdown` | off（可配键） | on 额外采集各接口 Submit、Wait 的调用往返延迟（含失败返回），在周期日志、Run summary 和 Prometheus 中区分。E2E 始终计量，起点为 kvclient 异步接口调用入口，终点为 Wait 返回任务结果，含在飞排队时间。极限吞吐测试可保留 off，省去额外两次计时和两组样本采集 |
 | `metrics_exporter` | off（可配键） | Prometheus 抓取端点开关。on 启动 HTTP /metrics 端点（Prometheus 文本协议，端口 metrics_exporter_port），导出滚动分位 summary、全程累计 histogram（配套大盘模板见 metrics/grafana/kvc_tt_dashboard.json） |
 | `metrics_exporter_port` | 9450（可配键） | Prometheus 抓取端点监听端口（metrics_exporter = on 时生效）。8 实例建议使用 9450–9457，实例 i 配置 9450+i。同机多实例须各配不同端口，Prometheus 同 job 多 target 抓取后即可在同一 Grafana 大盘按实例过滤或聚合 |

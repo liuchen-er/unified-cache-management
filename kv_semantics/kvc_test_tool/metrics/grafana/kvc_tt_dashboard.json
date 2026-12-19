@@ -12,9 +12,9 @@
   "title": "kvc_test_tool",
   "uid": "kvc-tt-metrics",
   "schemaVersion": 39,
-  "version": 10,
-  "refresh": "10s",
-  "time": { "from": "now-30m", "to": "now" },
+  "version": 12,
+  "refresh": "5s",
+  "time": { "from": "now-5m", "to": "now" },
   "templating": {
     "list": [
       {
@@ -38,10 +38,50 @@
         "current": { "selected": true, "text": ["All"], "value": ["$__all"] }
       },
       {
+        "name": "stats_window",
+        "label": "Statistics window",
+        "type": "custom",
+        "query": "20s, 40s, 1m, 2m, 5m",
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "selected": true,
+          "text": "20s",
+          "value": "20s"
+        },
+        "options": [
+          {
+            "text": "20s",
+            "value": "20s",
+            "selected": true
+          },
+          {
+            "text": "40s",
+            "value": "40s",
+            "selected": false
+          },
+          {
+            "text": "1m",
+            "value": "1m",
+            "selected": false
+          },
+          {
+            "text": "2m",
+            "value": "2m",
+            "selected": false
+          },
+          {
+            "text": "5m",
+            "value": "5m",
+            "selected": false
+          }
+        ]
+      },
+      {
         "name": "latency_stat",
         "label": "Latency statistics",
         "type": "custom",
-        "query": "P50 : 0.5, P90 : 0.9, P95 : 0.95, P99 : 0.99, P99.9 : 0.999, P99.99 : 0.9999, P99.999 : 0.99999, avg : avg, max : 1([.]0)?",
+        "query": "P50 : 0.5, P90 : 0.9, P95 : 0.95, P99 : 0.99, P99.9 : 0.999, P99.99 : 0.9999, P99.999 : 0.99999, avg : avg, max (window est.) : 1([.]0)?, max (run) : max_run",
         "multi": true,
         "includeAll": true,
         "allValue": ".*",
@@ -50,7 +90,7 @@
           "text": [
             "P99",
             "avg",
-            "max"
+            "max (window est.)"
           ],
           "value": [
             "0.99",
@@ -100,9 +140,14 @@
             "selected": true
           },
           {
-            "text": "max",
+            "text": "max (window est.)",
             "value": "1([.]0)?",
             "selected": true
+          },
+          {
+            "text": "max (run)",
+            "value": "max_run",
+            "selected": false
           }
         ]
       },
@@ -146,19 +191,19 @@
   "panels": [
     {
       "id": 1,
-      "title": "IOPS by operation (key level)",
+      "title": "Key IOPS by operation (all outcomes)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
-      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "fieldConfig": { "defaults": {"unit":"ops"}, "overrides": [] },
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "min", "mean"], "sortBy": "Last *", "sortDesc": true },
-        "tooltip": { "mode": "multi" }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (op, client_id) (rate(kvc_tt_ops_total{client_id=~\"$client_id\", op=~\"$op\"}[$__rate_interval]))",
+          "expr": "sum by (op, client_id) (rate(kvc_tt_ops_total{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}]))",
           "legendFormat": "{{op}} [{{client_id}}]",
           "refId": "A"
         }
@@ -166,20 +211,60 @@
     },
     {
       "id": 2,
-      "title": "Total IOPS per instance",
+      "title": "Total key IOPS per instance (all outcomes)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
-      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "fieldConfig": { "defaults": {"unit":"ops"}, "overrides": [] },
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "min", "mean"], "sortBy": "Last *", "sortDesc": true },
-        "tooltip": { "mode": "multi" }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (client_id) (rate(kvc_tt_ops_total{client_id=~\"$client_id\", op=~\"$op\"}[$__rate_interval]))",
+          "expr": "sum by (client_id) (rate(kvc_tt_ops_total{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}]))",
           "legendFormat": "{{client_id}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Batch QPS / API calls per second",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": {"unit":"ops"}, "overrides": [] },
+      "options": {
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "sum by (op, client_id, stage) ((label_replace(rate(kvc_tt_batches_total{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_calls_total{client_id=~\"$client_id\", op=~\"$op\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}]))",
+          "legendFormat": "{{op}} {{stage}} [{{client_id}}]",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Latency sample IOPS by operation / stage",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "fieldConfig": { "defaults": {"unit":"ops"}, "overrides": [] },
+      "options": {
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "sum by (op, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}]))",
+          "legendFormat": "{{op}} {{stage}} [{{client_id}}]",
           "refId": "A"
         }
       ]
@@ -189,16 +274,16 @@
       "title": "Value payload traffic (successful entries)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
-      "fieldConfig": { "defaults": { "unit": "Bps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 },
+      "fieldConfig": { "defaults": {"unit":"Bps"}, "overrides": [] },
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "min", "mean"], "sortBy": "Last *", "sortDesc": true },
-        "tooltip": { "mode": "multi" }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (op, client_id) (rate(kvc_tt_io_bytes_total{client_id=~\"$client_id\"}[$__rate_interval]))",
+          "expr": "sum by (op, client_id) (rate(kvc_tt_io_bytes_total{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}]))",
           "legendFormat": "{{op}} [{{client_id}}]",
           "refId": "A"
         }
@@ -206,25 +291,25 @@
     },
     {
       "id": 8,
-      "title": "Error / not-found rate per instance",
+      "title": "Error / not-found rate per instance (all operations)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 },
-      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "fieldConfig": { "defaults": {"unit":"ops"}, "overrides": [] },
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "min", "mean"], "sortBy": "Last *", "sortDesc": true },
-        "tooltip": { "mode": "multi" }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (client_id) (rate(kvc_tt_errors_total{client_id=~\"$client_id\"}[$__rate_interval]))",
+          "expr": "sum by (client_id) (rate(kvc_tt_errors_total{client_id=~\"$client_id\"}[${stats_window:raw}]))",
           "legendFormat": "errors [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (client_id) (rate(kvc_tt_notfound_total{client_id=~\"$client_id\"}[$__rate_interval]))",
+          "expr": "sum by (client_id) (rate(kvc_tt_notfound_total{client_id=~\"$client_id\"}[${stats_window:raw}]))",
           "legendFormat": "notfound [{{client_id}}]",
           "refId": "B"
         }
@@ -232,97 +317,39 @@
     },
     {
       "id": 9,
-      "title": "E2E P99 (window, per instance, all ops)",
+      "title": "E2E P99 (window, IO-weighted)",
       "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 24,
-        "x": 0,
-        "y": 24
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s"
-        },
-        "overrides": []
-      },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 32 },
+      "fieldConfig": { "defaults": {"unit":"s"}, "overrides": [] },
       "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "lastNotNull",
-            "max",
-            "min",
-            "mean"
-          ],
-          "sortBy": "Last *",
-          "sortDesc": true
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "min by (client_id) ((histogram_quantile(0.99, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"}[$__rate_interval])) > 0)), \"bound\", \"max\", \"\", \"\"))",
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "min by (client_id) ((histogram_quantile(0.99, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))",
           "legendFormat": "P99 [{{client_id}}]",
-          "refId": "D"
+          "refId": "A"
         }
       ]
     },
     {
       "id": 10,
-      "title": "E2E P50 (window, per instance, all ops)",
+      "title": "E2E P50 (window, IO-weighted)",
       "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 24,
-        "x": 0,
-        "y": 32
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s"
-        },
-        "overrides": []
-      },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 40 },
+      "fieldConfig": { "defaults": {"unit":"s"}, "overrides": [] },
       "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "lastNotNull",
-            "max",
-            "min",
-            "mean"
-          ],
-          "sortBy": "Last *",
-          "sortDesc": true
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "min by (client_id) ((histogram_quantile(0.50, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"}[$__rate_interval])) > 0)), \"bound\", \"max\", \"\", \"\"))",
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "min by (client_id) ((histogram_quantile(0.50, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))",
           "legendFormat": "P50 [{{client_id}}]",
           "refId": "A"
         }
@@ -330,221 +357,371 @@
     },
     {
       "id": 4,
-      "title": "E2E quantiles (window) + cumulative avg / max (per instance, all ops)",
+      "title": "E2E latency (window, IO-weighted, per instance)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 40 },
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 48 },
+      "fieldConfig": { "defaults": {"unit":"s"}, "overrides": [] },
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "min", "mean"], "sortBy": "Last *", "sortDesc": true },
-        "tooltip": { "mode": "multi" }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(min by (client_id) ((histogram_quantile(0.50, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"}[$__rate_interval])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.5\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "expr": "(min by (client_id) ((histogram_quantile(0.50, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.5\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P50 [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(min by (client_id) ((histogram_quantile(0.90, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"}[$__rate_interval])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "expr": "(min by (client_id) ((histogram_quantile(0.90, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P90 [{{client_id}}]",
           "refId": "B"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(min by (client_id) ((histogram_quantile(0.95, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"}[$__rate_interval])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.95\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "expr": "(min by (client_id) ((histogram_quantile(0.95, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.95\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P95 [{{client_id}}]",
           "refId": "C"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(min by (client_id) ((histogram_quantile(0.99, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"}[$__rate_interval])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "expr": "(min by (client_id) ((histogram_quantile(0.99, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P99 [{{client_id}}]",
           "refId": "D"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(min by (client_id) ((histogram_quantile(0.999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"}[$__rate_interval])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "expr": "(min by (client_id) ((histogram_quantile(0.999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P99.9 [{{client_id}}]",
           "refId": "E"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(min by (client_id) ((histogram_quantile(0.9999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"}[$__rate_interval])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "expr": "(min by (client_id) ((histogram_quantile(0.9999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P99.99 [{{client_id}}]",
           "refId": "F"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(min by (client_id) ((histogram_quantile(0.99999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\"}[$__rate_interval])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"}[$__rate_interval])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "expr": "(min by (client_id) ((histogram_quantile(0.99999, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
           "legendFormat": "P99.999 [{{client_id}}]",
           "refId": "G"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(sum by (client_id) (kvc_tt_io_duration_full_seconds_sum{client_id=~\"$client_id\"}) / sum by (client_id) (kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\"})) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "avg [{{client_id}}]",
+          "expr": "(min by (client_id) ((histogram_quantile(1, sum by (le, client_id) (rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])))) or label_replace((max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"}) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"1\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "max (window est.) [{{client_id}}]",
           "refId": "H"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\"})) and on() (label_replace(label_replace(vector(1), \"stat\", \"1\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "max (run) [{{client_id}}]",
+          "expr": "((sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_sum{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) / sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}]))) and on(client_id) (sum by (client_id) (rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\"}[${stats_window:raw}])) > 0)) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "avg [{{client_id}}]",
           "refId": "I"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(max by (client_id) (kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\"})) and on() (label_replace(label_replace(vector(1), \"stat\", \"max_run\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "max (run) [{{client_id}}]",
+          "refId": "J"
         }
       ]
     },
     {
       "id": 20,
-      "title": "Latency - put (E2E / Submit / Wait)",
+      "title": "Latency - put (window, IO-weighted)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 48 },
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 56 },
+      "fieldConfig": { "defaults": {"unit":"s"}, "overrides": [] },
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "min", "mean"], "sortBy": "Last *", "sortDesc": true },
-        "tooltip": { "mode": "multi" }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "label_replace(label_replace((kvc_tt_io_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"put\"}) and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\")), \"stat_name\", \"q$1\", \"quantile\", \"(.*)\"), \"stat_name\", \"max\", \"quantile\", \"1([.]0)?\")",
-          "legendFormat": "e2e {{stat_name}} [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.50, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.5\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P50 [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "((sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"put\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"put\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "e2e avg [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.90, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P90 [{{client_id}}]",
           "refId": "B"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "label_replace(label_replace(kvc_tt_api_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"put\", stage=~\"${latency_stage:pipe}\"}, \"stat_name\", \"q$1\", \"quantile\", \"(.*)\"), \"stat_name\", \"max\", \"quantile\", \"1([.]0)?\")",
-          "legendFormat": "{{stage}} {{stat_name}} [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.95, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.95\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P95 [{{client_id}}]",
           "refId": "C"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(sum by (client_id, stage) (rate(kvc_tt_api_duration_seconds_sum{client_id=~\"$client_id\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[$__rate_interval])) / sum by (client_id, stage) (rate(kvc_tt_api_duration_seconds_count{client_id=~\"$client_id\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "{{stage}} avg [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.99, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99 [{{client_id}}]",
           "refId": "D"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.9 [{{client_id}}]",
+          "refId": "E"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.9999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.99 [{{client_id}}]",
+          "refId": "F"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.99999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.999 [{{client_id}}]",
+          "refId": "G"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(1, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"1\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} max (window est.) [{{client_id}}]",
+          "refId": "H"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "((sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_sum{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_sum{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) / sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}]))) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} avg [{{client_id}}]",
+          "refId": "I"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"put\", stage=~\"${latency_stage:pipe}\"})) and on() (label_replace(label_replace(vector(1), \"stat\", \"max_run\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} max (run) [{{client_id}}]",
+          "refId": "J"
         }
       ]
     },
     {
       "id": 21,
-      "title": "Latency - get (E2E / Submit / Wait)",
+      "title": "Latency - get (window, IO-weighted)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 48 },
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 56 },
+      "fieldConfig": { "defaults": {"unit":"s"}, "overrides": [] },
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "min", "mean"], "sortBy": "Last *", "sortDesc": true },
-        "tooltip": { "mode": "multi" }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "label_replace(label_replace((kvc_tt_io_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"get\"}) and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\")), \"stat_name\", \"q$1\", \"quantile\", \"(.*)\"), \"stat_name\", \"max\", \"quantile\", \"1([.]0)?\")",
-          "legendFormat": "e2e {{stat_name}} [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.50, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.5\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P50 [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "((sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"get\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"get\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "e2e avg [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.90, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P90 [{{client_id}}]",
           "refId": "B"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "label_replace(label_replace(kvc_tt_api_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"get\", stage=~\"${latency_stage:pipe}\"}, \"stat_name\", \"q$1\", \"quantile\", \"(.*)\"), \"stat_name\", \"max\", \"quantile\", \"1([.]0)?\")",
-          "legendFormat": "{{stage}} {{stat_name}} [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.95, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.95\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P95 [{{client_id}}]",
           "refId": "C"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(sum by (client_id, stage) (rate(kvc_tt_api_duration_seconds_sum{client_id=~\"$client_id\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[$__rate_interval])) / sum by (client_id, stage) (rate(kvc_tt_api_duration_seconds_count{client_id=~\"$client_id\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "{{stage}} avg [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.99, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99 [{{client_id}}]",
           "refId": "D"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.9 [{{client_id}}]",
+          "refId": "E"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.9999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.99 [{{client_id}}]",
+          "refId": "F"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.99999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.999 [{{client_id}}]",
+          "refId": "G"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(1, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"1\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} max (window est.) [{{client_id}}]",
+          "refId": "H"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "((sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_sum{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_sum{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) / sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}]))) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} avg [{{client_id}}]",
+          "refId": "I"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"get\", stage=~\"${latency_stage:pipe}\"})) and on() (label_replace(label_replace(vector(1), \"stat\", \"max_run\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} max (run) [{{client_id}}]",
+          "refId": "J"
         }
       ]
     },
     {
       "id": 22,
-      "title": "Latency - delete (E2E / Submit / Wait)",
+      "title": "Latency - delete (window, IO-weighted)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 58 },
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 66 },
+      "fieldConfig": { "defaults": {"unit":"s"}, "overrides": [] },
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "min", "mean"], "sortBy": "Last *", "sortDesc": true },
-        "tooltip": { "mode": "multi" }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "label_replace(label_replace((kvc_tt_io_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"delete\"}) and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\")), \"stat_name\", \"q$1\", \"quantile\", \"(.*)\"), \"stat_name\", \"max\", \"quantile\", \"1([.]0)?\")",
-          "legendFormat": "e2e {{stat_name}} [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.50, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.5\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P50 [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "((sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"delete\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"delete\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "e2e avg [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.90, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P90 [{{client_id}}]",
           "refId": "B"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "label_replace(label_replace(kvc_tt_api_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}, \"stat_name\", \"q$1\", \"quantile\", \"(.*)\"), \"stat_name\", \"max\", \"quantile\", \"1([.]0)?\")",
-          "legendFormat": "{{stage}} {{stat_name}} [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.95, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.95\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P95 [{{client_id}}]",
           "refId": "C"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(sum by (client_id, stage) (rate(kvc_tt_api_duration_seconds_sum{client_id=~\"$client_id\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[$__rate_interval])) / sum by (client_id, stage) (rate(kvc_tt_api_duration_seconds_count{client_id=~\"$client_id\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "{{stage}} avg [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.99, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99 [{{client_id}}]",
           "refId": "D"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.9 [{{client_id}}]",
+          "refId": "E"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.9999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.99 [{{client_id}}]",
+          "refId": "F"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.99999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.999 [{{client_id}}]",
+          "refId": "G"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(1, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"1\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} max (window est.) [{{client_id}}]",
+          "refId": "H"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "((sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_sum{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_sum{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) / sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}]))) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} avg [{{client_id}}]",
+          "refId": "I"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"delete\", stage=~\"${latency_stage:pipe}\"})) and on() (label_replace(label_replace(vector(1), \"stat\", \"max_run\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} max (run) [{{client_id}}]",
+          "refId": "J"
         }
       ]
     },
     {
       "id": 23,
-      "title": "Latency - exist (E2E / Submit / Wait)",
+      "title": "Latency - exist (window, IO-weighted)",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 58 },
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 66 },
+      "fieldConfig": { "defaults": {"unit":"s"}, "overrides": [] },
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "min", "mean"], "sortBy": "Last *", "sortDesc": true },
-        "tooltip": { "mode": "multi" }
+        "legend": {"displayMode":"table", "placement":"bottom", "calcs":["lastNotNull", "max", "min", "mean"], "sortBy":"Last *", "sortDesc":true},
+        "tooltip": {"mode":"multi"}
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "label_replace(label_replace((kvc_tt_io_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"exist\"}) and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\")), \"stat_name\", \"q$1\", \"quantile\", \"(.*)\"), \"stat_name\", \"max\", \"quantile\", \"1([.]0)?\")",
-          "legendFormat": "e2e {{stat_name}} [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.50, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.5\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P50 [{{client_id}}]",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "((sum by (client_id) (rate(kvc_tt_io_duration_seconds_sum{client_id=~\"$client_id\", op=\"exist\"}[$__rate_interval])) / sum by (client_id) (rate(kvc_tt_io_duration_seconds_count{client_id=~\"$client_id\", op=\"exist\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "e2e avg [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.90, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P90 [{{client_id}}]",
           "refId": "B"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "label_replace(label_replace(kvc_tt_api_duration_seconds{quantile=~\"${latency_stat:pipe}\", client_id=~\"$client_id\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}, \"stat_name\", \"q$1\", \"quantile\", \"(.*)\"), \"stat_name\", \"max\", \"quantile\", \"1([.]0)?\")",
-          "legendFormat": "{{stage}} {{stat_name}} [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.95, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.95\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P95 [{{client_id}}]",
           "refId": "C"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "(sum by (client_id, stage) (rate(kvc_tt_api_duration_seconds_sum{client_id=~\"$client_id\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[$__rate_interval])) / sum by (client_id, stage) (rate(kvc_tt_api_duration_seconds_count{client_id=~\"$client_id\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[$__rate_interval]))) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
-          "legendFormat": "{{stage}} avg [{{client_id}}]",
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.99, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99 [{{client_id}}]",
           "refId": "D"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.9 [{{client_id}}]",
+          "refId": "E"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.9999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.9999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.99 [{{client_id}}]",
+          "refId": "F"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(0.99999, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"0.99999\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} P99.999 [{{client_id}}]",
+          "refId": "G"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(min by (client_id, stage) ((histogram_quantile(1, sum by (le, client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_bucket{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])))) or label_replace((max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)), \"bound\", \"max\", \"\", \"\"))) and on() (label_replace(label_replace(vector(1), \"stat\", \"1\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} max (window est.) [{{client_id}}]",
+          "refId": "H"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "((sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_sum{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_sum{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) / sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}]))) and on(client_id, stage) (sum by (client_id, stage) ((label_replace(rate(kvc_tt_io_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}[${stats_window:raw}]), \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or rate(kvc_tt_api_duration_full_seconds_count{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"}[${stats_window:raw}])) > 0)) and on() (label_replace(label_replace(vector(1), \"stat\", \"avg\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} avg [{{client_id}}]",
+          "refId": "I"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "(max by (client_id, stage) ((label_replace(kvc_tt_io_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\"}, \"stage\", \"e2e\", \"\", \"\") and on() (label_replace(label_replace(vector(1), \"stat\", \"e2e\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stage:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))) or kvc_tt_api_duration_max_seconds{client_id=~\"$client_id\", op=~\"$op\", op=\"exist\", stage=~\"${latency_stage:pipe}\"})) and on() (label_replace(label_replace(vector(1), \"stat\", \"max_run\", \"\", \"\"), \"selected\", \"1\", \"stat\", \"${latency_stat:pipe}\") and on(selected) label_replace(vector(1), \"selected\", \"1\", \"\", \"\"))",
+          "legendFormat": "{{stage}} max (run) [{{client_id}}]",
+          "refId": "J"
         }
       ]
     }
