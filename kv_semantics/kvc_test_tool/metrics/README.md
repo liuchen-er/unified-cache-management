@@ -15,10 +15,14 @@ Prometheus job 抓取时据此区分实例，Grafana 大盘实例变量即取此
 | `kvc_tt_io_duration_seconds` | summary | `op`、`quantile`（0.5/0.9/0.95/0.99/0.999/0.9999/0.99999/1） | 端到端 batch 实际时延按 key 数加权（秒）；每 worker 每接口最近 8192 个 batch 样本，quantile=1 为滚动最大值 |
 | `kvc_tt_io_duration_seconds_sum` / `_count` | summary | `op` | sum(batch 时延 × key 数，秒) / 已取得结果的 key 数；`rate(_sum)/rate(_count)` 得窗口 IO 加权 avg |
 | `kvc_tt_io_duration_full_seconds` | histogram | `op`、`le` | 全程累计 IO 加权端到端直方图（纳秒分桶，含 `_bucket/_sum/_count`）；每桶累计 key 数，`histogram_quantile` 估计分位 |
-| `kvc_tt_io_duration_max_seconds` | gauge | `op` | E2E 全程实际最大任务延迟 |
+| `kvc_tt_batch_duration_seconds` | summary | `op`、`quantile` | E2E batch 粒度滚动分位及 `_sum/_count`（batch 原始延迟之和、batch 数） |
+| `kvc_tt_batch_duration_full_seconds` | histogram | `op`、`le` | 全程累计 batch 粒度 E2E 直方图，每桶累计 batch 数 |
+| `kvc_tt_io_duration_max_seconds` | gauge | `op` | E2E 全程实际最大任务延迟，两种统计口径共用 |
 | `kvc_tt_api_duration_seconds` | summary | `op`、`stage`、`quantile` | Submit、Wait 调用往返的 IO 加权滚动分位及 `_sum/_count`（按 key 数），含失败返回；仅分段开关开启时导出 |
 | `kvc_tt_api_duration_full_seconds` | histogram | `op`、`stage`、`le` | Submit、Wait 全程累计 IO 加权直方图；仅分段开关开启时导出 |
-| `kvc_tt_api_duration_max_seconds` | gauge | `op`、`stage` | Submit、Wait 全程实际最大调用延迟；仅分段开关开启时导出 |
+| `kvc_tt_api_batch_duration_seconds` | summary | `op`、`stage`、`quantile` | Submit、Wait batch 粒度滚动分位及 `_sum/_count`（调用原始延迟之和、调用次数）；仅分段开关开启时导出 |
+| `kvc_tt_api_batch_duration_full_seconds` | histogram | `op`、`stage`、`le` | Submit、Wait 全程累计 batch 粒度直方图，每桶累计调用次数；仅分段开关开启时导出 |
+| `kvc_tt_api_duration_max_seconds` | gauge | `op`、`stage` | Submit、Wait 全程实际最大调用延迟，两种统计口径共用；仅分段开关开启时导出 |
 | `kvc_tt_batches_total` | counter | `op` | 已取得任务结果的 batch 数，与 E2E 延迟样本一一对应 |
 | `kvc_tt_api_calls_total` | counter | `op`、`stage` | Submit、Wait 实际返回的调用次数（含失败），仅分段开关开启时导出 |
 | `kvc_tt_ops_total` | counter | `op` | key 级操作数（全量口径：含未命中与失败 entry） |
@@ -36,9 +40,13 @@ metrics_latency_breakdown = on
 ```
 
 每次实际调用只采集一个 batch 样本，保存其原始延迟和 key 数。每个 key 赋予所属 batch 的完整延迟。
-滚动分位按 batch 延迟排序，累计 key 数至 `ceil(分位 × 总 key 数)` 取对应 batch 的延迟。
-例如 99 个 key 的 batch 延迟 1ms，1 个 key 的 batch 延迟 10ms，TP99 为 1ms，TP99.9 为 10ms。
-AVG = sum(batch 延迟 × key 数) / 总 key 数；Max 为真实 batch 的最大延迟。整个过程没有逐 key 展开样本。
+滚动分位按 batch 延迟排序，同时计算两种口径：
+
+- IO 加权：累计 key 数至 `ceil(分位 × 总 key 数)` 取对应 batch 的延迟；AVG = sum(batch 延迟 × key 数) / 总 key 数。
+- Batch 粒度：每个 batch 权重为 1，取第 `ceil(分位 × batch 数)` 个 batch 的延迟；AVG = sum(batch 延迟) / batch 数。
+
+例如 99 个 key 的 batch 延迟 1ms，1 个 key 的 batch 延迟 10ms，IO 加权 P99 为 1ms，batch 粒度 P99 为 10ms。
+两种口径的 Max 均为真实 batch 最大延迟。两套统计共用计时、样本环形缓冲区及分桶索引。
 
 | 阶段 | 计时范围 |
 |---|---|
@@ -48,8 +56,9 @@ AVG = sum(batch 延迟 × key 数) / 总 key 数；Max 为真实 batch 的最大
 
 四个时间点均使用单调时钟，纳秒存储，Prometheus 按秒导出。每个 worker 独立预分配样本和直方图，
 原子写入，无指标互斥锁；运行中快照跳过已被覆盖的槽位，确保延迟与 key 数成对读取。最终汇总在 worker 退出后读取累计数据。
-周期统计及抓取时每组滚动样本只排序一次。关闭分段开关（缺省 off）时避免额外两次读时钟、分段样本分配和更新，
-现有端到端指标始终有效。直方图分位为按 key 数的桶内插值估计，滚动分位取加权 nearest-rank 的真实 batch 纳秒样本。
+周期统计及抓取时每组滚动样本只排序一次。每个样本同时更新两组直方图和累计延迟总和。
+关闭分段开关（缺省 off）时避免额外两次读时钟、分段样本分配和更新，端到端两种口径始终有效。
+直方图分位为按相应权重的桶内插值估计，滚动分位取 nearest-rank 对应的真实 batch 纳秒样本。
 周期日志和 summary 的 quantile=1（Prometheus 新版本可能显示为 1.0）为滚动样本最大值；Run summary 和 max gauge 为全程实际最大值（直接累计）。全程直方图分位估计受实际最大值约束。
 
 ## Prometheus 抓取配置
@@ -71,7 +80,7 @@ scrape_configs:
 2. 数据源的 Scrape interval 设置为与 Prometheus 实际抓取周期一致（示例 5s）；
 3. Dashboards → Import，上传本目录 `grafana/kvc_tt_dashboard.json`，选择数据源即可。
 
-面板覆盖（v12）按 key IOPS、Batch QPS / API QPS 与延迟样本 IOPS、value 吞吐、错误与未命中速率、延迟排序。
+面板覆盖（v13）按 key IOPS、Batch QPS / API QPS 与延迟样本 IOPS、value 吞吐、错误与未命中速率、延迟分位。
 key IOPS 统计每个 key 的全部结果（含未命中和失败）。Batch QPS 的 E2E 系列使用完成等待、取得任务结果的任务数；
 Submit/Wait 系列使用对应 API 返回次数（含失败），通过独立 counter 统计。
 延迟样本 IOPS 使用各阶段加权直方图的 `_count`，与窗口延迟统计的 key 样本口径一致。
@@ -83,7 +92,8 @@ Submit/Wait 系列使用对应 API 返回次数（含失败），通过独立 co
 选择窗口时建议至少覆盖四个抓取周期（5s → 20s，10s → 40s，15s → 1m，30s → 2m）。
 窗口越长，曲线反映流量突变的速度越慢。提高抓取频率会增加后台导出与 Prometheus 的 CPU 开销。
 
-延迟组先显示独立 E2E P99 和 P50 面板，随后显示 IO 加权的 E2E 窗口分位、平均值、最大值以及各接口三阶段延迟面板。
+延迟组先显示独立 E2E P99 和 P50 面板，随后显示 E2E 窗口分位、平均值、最大值以及各接口三阶段延迟面板。
+`Latency basis` 可多选 IO-weighted、Batch，默认 IO-weighted，选择 All 同时显示两种统计口径。图例标注对应口径。
 全部图例带 Last/Max/Min/Avg 统计列，按 Last 非空值降序排列，实例经 `client_id` 变量筛选。
 
 顶部 `Latency statistics` 支持多选 P50、P90、P95、P99、P99.9、P99.99、P99.999、avg、
@@ -92,5 +102,5 @@ max (window est.)（窗口直方图估计的最大值）和 max (run)（全程�
 `Latency stage` 多选 E2E、Submit、Wait，控制 Batch QPS、延迟样本 IOPS 和四个分接口延迟面板，关闭分段采集时仅有 E2E 数据。
 `Operation` 筛选 key IOPS、Batch QPS、带宽和延迟面板；错误与未命中速率为全局所有接口口径。
 
-旧版本延迟 summary/histogram 的 `_count` 统计 batch 数，新版本统计 key 数；新看板使用独立 Batch QPS counter。
-升级时工具与看板需同步替换，避免混合不同统计口径的数据。
+从 v12 开始原有 IO duration summary/histogram 的 `_count` 统计 key 数，v13 新增 batch duration 指标，其 `_count` 统计 batch 数。
+升级时同步替换工具与看板。

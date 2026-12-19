@@ -42,7 +42,7 @@ enum class LatencyStage { E2E, SUBMIT, WAIT };
 constexpr std::size_t kLatencyStageCount = 3;
 const char *const kLatencyStageNames[kLatencyStageCount] = {"e2e", "submit", "wait"};
 
-// 日志与 exporter 共用的分位点集（batch 实际时延、按 key 数加权）
+// 日志与 exporter 共用的分位点集
 constexpr double kLatencyQuantiles[] = {0.5, 0.9, 0.95, 0.99, 0.999, 0.9999, 0.99999, 1.0};
 constexpr std::size_t kLatencyQuantileCount =
     sizeof(kLatencyQuantiles) / sizeof(kLatencyQuantiles[0]);
@@ -83,7 +83,7 @@ inline std::size_t LatencyBucketIndex(std::uint64_t ns)
         std::lower_bound(bounds.begin(), bounds.end(), static_cast<double>(ns)) - bounds.begin());
 }
 
-/** 全程时延直方图快照（每桶累计 key 数，最后一桶为 +Inf） */
+/** 全程时延直方图快照（每桶累计样本权重，最后一桶为 +Inf） */
 struct LatencyHistogram {
     std::uint64_t byOp[kOpTypeCount][kLatencyBucketCount] = {};
 
@@ -137,9 +137,11 @@ struct LatencySnapshot {
     std::uint64_t batchCountByOp[kOpTypeCount] = {};
     std::uint64_t ioCountByOp[kOpTypeCount] = {};
     double weightedSumNsByOp[kOpTypeCount] = {};
+    double batchSumNsByOp[kOpTypeCount] = {};
     std::uint64_t maxNsByOp[kOpTypeCount] = {};
     std::vector<LatencySample> samples[kOpTypeCount];
     LatencyHistogram histogram;
+    LatencyHistogram batchHistogram;
 };
 
 /** 累计指标（自创建起单调递增）：全局标量 + 分接口桶 */

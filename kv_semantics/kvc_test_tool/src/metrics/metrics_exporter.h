@@ -32,9 +32,18 @@
 #include <vector>
 #include "metrics/metrics_types.h"
 
-/** 一次排序计算 IO 加权均值及分位，样本为空返回 false */
-bool ComputeRollingLatencyStats(std::vector<LatencySample> &samples, double &avgNs,
-                                std::uint64_t (&quantilesNs)[kLatencyQuantileCount]);
+struct RollingLatencyStats {
+    double avgNs = 0.0;
+    std::uint64_t quantilesNs[kLatencyQuantileCount] = {};
+};
+
+struct RollingLatencyPair {
+    RollingLatencyStats io;
+    RollingLatencyStats batch;
+};
+
+/** 一次排序计算 IO 加权及 batch 粒度的均值和分位 */
+bool ComputeRollingLatencyStats(std::vector<LatencySample> &samples, RollingLatencyPair &stats);
 
 /** 聚合指标快照（调度器启动以来的累计口径，Prometheus 文本渲染输入） */
 struct MetricsSnapshot {

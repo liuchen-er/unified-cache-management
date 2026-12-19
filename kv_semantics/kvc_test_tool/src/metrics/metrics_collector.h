@@ -70,8 +70,10 @@ private:
         std::atomic<std::uint64_t> count_[kOpTypeCount];
         std::atomic<std::uint64_t> ioCount_[kOpTypeCount];
         std::atomic<double> weightedSumNs_[kOpTypeCount];
+        std::atomic<double> batchSumNs_[kOpTypeCount];
         std::atomic<std::uint64_t> maxNs_[kOpTypeCount];
         std::atomic<std::uint64_t> buckets_[kOpTypeCount][kLatencyBucketCount];
+        std::atomic<std::uint64_t> batchBuckets_[kOpTypeCount][kLatencyBucketCount];
     };
 
     std::atomic<std::uint64_t> ops_{0};

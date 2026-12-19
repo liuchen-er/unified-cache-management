@@ -64,6 +64,12 @@ std::string FormatQuantileParts(const std::uint64_t (&quantilesNs)[kLatencyQuant
     return s;
 }
 
+std::string FormatRollingStats(const RollingLatencyStats &stats)
+{
+    return fmt::format("avg={} {}", FormatLatency(stats.avgNs),
+                       FormatQuantileParts(stats.quantilesNs));
+}
+
 // 直方图分位片段串（全程累计、桶内估计）
 std::string FormatHistogramQuantileParts(const LatencyHistogram &hist, std::size_t op,
                                          std::uint64_t maxNs)
@@ -193,32 +199,31 @@ void MetricsManager::OutputLatencyPercentiles() const
     MetricsSnapshot snapshot = CollectSnapshot();
     const std::size_t stageCount = snapshot.latencyBreakdown ? kLatencyStageCount : 1;
     for (std::size_t stage = 0; stage < stageCount; ++stage) {
-        std::string parts[kOpTypeCount];
+        RollingLatencyPair stats[kOpTypeCount];
+        bool hasSamples[kOpTypeCount] = {};
         std::vector<LatencySample> all;
         for (std::size_t op = 0; op < kOpTypeCount; ++op) {
             auto &samples = snapshot.latencies[stage].samples[op];
-            double avgNs = 0.0;
-            std::uint64_t quantilesNs[kLatencyQuantileCount] = {};
-            if (!ComputeRollingLatencyStats(samples, avgNs, quantilesNs)) { continue; }
-            parts[op] =
-                fmt::format("avg={} {}", FormatLatency(avgNs), FormatQuantileParts(quantilesNs));
+            hasSamples[op] = ComputeRollingLatencyStats(samples, stats[op]);
+            if (!hasSamples[op]) { continue; }
             all.insert(all.end(), samples.begin(), samples.end());
         }
-        double totalAvgNs = 0.0;
-        std::uint64_t totalQuantilesNs[kLatencyQuantileCount] = {};
-        const bool hasTotal = ComputeRollingLatencyStats(all, totalAvgNs, totalQuantilesNs);
+        RollingLatencyPair total;
+        const bool hasTotal = ComputeRollingLatencyStats(all, total);
         const std::string prefix = stage == 0 ? "" : std::string(kLatencyStageNames[stage]) + " ";
-        if (stage == 0 || hasTotal) {
-            LOG_INFO("Latency [{}s] {}total: {} (rolling, IO-weighted batch latency)",
-                     p99IntervalSecs_, prefix,
-                     hasTotal ? fmt::format("avg={} {}", FormatLatency(totalAvgNs),
-                                            FormatQuantileParts(totalQuantilesNs))
-                              : std::string("-"));
-        }
-        for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-            if (parts[op].empty()) { continue; }
-            LOG_INFO("Latency [{}s] {}{}: {} (rolling, IO-weighted batch latency)",
-                     p99IntervalSecs_, prefix, kOpNames[op], parts[op]);
+        for (bool batch : {false, true}) {
+            const char *basis = batch ? "batch latency" : "IO-weighted batch latency";
+            if (stage == 0 || hasTotal) {
+                LOG_INFO("Latency [{}s] {}total: {} (rolling, {})", p99IntervalSecs_, prefix,
+                         hasTotal ? FormatRollingStats(batch ? total.batch : total.io) : "-",
+                         basis);
+            }
+            for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+                if (!hasSamples[op]) { continue; }
+                LOG_INFO("Latency [{}s] {}{}: {} (rolling, {})", p99IntervalSecs_, prefix,
+                         kOpNames[op], FormatRollingStats(batch ? stats[op].batch : stats[op].io),
+                         basis);
+            }
         }
     }
 }
@@ -249,36 +254,38 @@ void MetricsManager::OutputTotal() const
     const std::size_t stageCount = snapshot.latencyBreakdown ? kLatencyStageCount : 1;
     for (std::size_t stage = 0; stage < stageCount; ++stage) {
         const auto &latency = snapshot.latencies[stage];
-        LatencyHistogram totalHist;
-        std::uint64_t totalCount = 0;
-        double totalNs = 0;
-        std::uint64_t maxNs = 0;
-        for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-            totalCount += latency.ioCountByOp[op];
-            totalNs += latency.weightedSumNsByOp[op];
-            maxNs = std::max(maxNs, latency.maxNsByOp[op]);
-            for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
-                totalHist.byOp[0][b] += latency.histogram.byOp[op][b];
-            }
-        }
         const std::string prefix = stage == 0 ? "" : std::string(kLatencyStageNames[stage]) + " ";
-        if (totalCount > 0) {
-            LOG_INFO(
-                "Latency {}total (full-run): avg={} {} (histogram estimate, IO-weighted batch "
-                "latency)",
-                prefix, FormatLatency(totalNs / totalCount),
-                FormatHistogramQuantileParts(totalHist, 0, maxNs));
-        } else if (stage == 0) {
-            LOG_INFO("Latency total (full-run): avg=- (no samples, IO-weighted batch latency)");
-        }
-        for (std::size_t op = 0; op < kOpTypeCount; ++op) {
-            if (latency.ioCountByOp[op] == 0) { continue; }
-            const auto avg = FormatLatency(latency.weightedSumNsByOp[op] / latency.ioCountByOp[op]);
-            LOG_INFO(
-                "Latency {}{} (full-run): avg={} {} (histogram estimate, IO-weighted batch "
-                "latency)",
-                prefix, kOpNames[op], avg,
-                FormatHistogramQuantileParts(latency.histogram, op, latency.maxNsByOp[op]));
+        for (bool batch : {false, true}) {
+            const auto &counts = batch ? latency.batchCountByOp : latency.ioCountByOp;
+            const auto &sums = batch ? latency.batchSumNsByOp : latency.weightedSumNsByOp;
+            const auto &hist = batch ? latency.batchHistogram : latency.histogram;
+            const char *basis = batch ? "batch latency" : "IO-weighted batch latency";
+            LatencyHistogram totalHist;
+            std::uint64_t totalCount = 0;
+            double totalNs = 0;
+            std::uint64_t maxNs = 0;
+            for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+                totalCount += counts[op];
+                totalNs += sums[op];
+                maxNs = std::max(maxNs, latency.maxNsByOp[op]);
+                for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
+                    totalHist.byOp[0][b] += hist.byOp[op][b];
+                }
+            }
+            if (totalCount > 0) {
+                LOG_INFO("Latency {}total (full-run): avg={} {} (histogram estimate, {})", prefix,
+                         FormatLatency(totalNs / totalCount),
+                         FormatHistogramQuantileParts(totalHist, 0, maxNs), basis);
+            } else if (stage == 0) {
+                LOG_INFO("Latency total (full-run): avg=- (no samples, {})", basis);
+            }
+            for (std::size_t op = 0; op < kOpTypeCount; ++op) {
+                if (counts[op] == 0) { continue; }
+                const auto avg = FormatLatency(sums[op] / counts[op]);
+                LOG_INFO("Latency {}{} (full-run): avg={} {} (histogram estimate, {})", prefix,
+                         kOpNames[op], avg,
+                         FormatHistogramQuantileParts(hist, op, latency.maxNsByOp[op]), basis);
+            }
         }
     }
     // 分接口行：全程有操作的接口才输出

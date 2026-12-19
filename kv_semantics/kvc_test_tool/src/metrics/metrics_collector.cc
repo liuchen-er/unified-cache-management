@@ -44,8 +44,10 @@ MetricsCollector::LatencyRecorder::LatencyRecorder()
         count_[op].store(0, std::memory_order_relaxed);
         ioCount_[op].store(0, std::memory_order_relaxed);
         weightedSumNs_[op].store(0.0, std::memory_order_relaxed);
+        batchSumNs_[op].store(0.0, std::memory_order_relaxed);
         maxNs_[op].store(0, std::memory_order_relaxed);
         for (auto &bucket : buckets_[op]) { bucket.store(0, std::memory_order_relaxed); }
+        for (auto &bucket : batchBuckets_[op]) { bucket.store(0, std::memory_order_relaxed); }
         samples_[op] = std::vector<AtomicSample>(kLatencySampleCapacityPerOp);
     }
 }
@@ -58,11 +60,15 @@ void MetricsCollector::LatencyRecorder::Record(std::size_t op, std::uint64_t ns,
     auto &slot = samples_[op][count % kLatencySampleCapacityPerOp];
     slot.ns.store(ns, std::memory_order_release);
     slot.ioCount.store(ioCount, std::memory_order_release);
-    AddCounter(buckets_[op][LatencyBucketIndex(ns)], ioCount);
+    const auto bucket = LatencyBucketIndex(ns);
+    AddCounter(buckets_[op][bucket], ioCount);
+    AddCounter(batchBuckets_[op][bucket], 1);
     AddCounter(ioCount_[op], ioCount);
     weightedSumNs_[op].store(weightedSumNs_[op].load(std::memory_order_relaxed) +
                                  static_cast<double>(ns) * static_cast<double>(ioCount),
                              std::memory_order_relaxed);
+    batchSumNs_[op].store(batchSumNs_[op].load(std::memory_order_relaxed) + static_cast<double>(ns),
+                          std::memory_order_relaxed);
     if (ns > maxNs_[op].load(std::memory_order_relaxed)) {
         maxNs_[op].store(ns, std::memory_order_relaxed);
     }
@@ -92,9 +98,11 @@ void MetricsCollector::LatencyRecorder::AppendSnapshot(LatencySnapshot &out,
         out.batchCountByOp[op] += count;
         out.ioCountByOp[op] += IoCount(op);
         out.weightedSumNsByOp[op] += WeightedSumNs(op);
+        out.batchSumNsByOp[op] += batchSumNs_[op].load(std::memory_order_relaxed);
         out.maxNsByOp[op] = std::max(out.maxNsByOp[op], maxNs_[op].load(std::memory_order_relaxed));
         for (std::size_t b = 0; b < kLatencyBucketCount; ++b) {
             out.histogram.byOp[op][b] += buckets_[op][b].load(std::memory_order_relaxed);
+            out.batchHistogram.byOp[op][b] += batchBuckets_[op][b].load(std::memory_order_relaxed);
         }
         if (!includeSamples || count == 0) { continue; }
         const auto size = std::min<std::uint64_t>(count, kLatencySampleCapacityPerOp);
