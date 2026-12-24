@@ -447,8 +447,20 @@ TEST_F(KvClientNidsTest, PrerequisiteFailureCompletesWithoutIo)
     EXPECT_EQ(nids_stub_call_count(), 0U);
 }
 
-TEST_F(KvClientNidsTest, QueryExactModeReportsPerKeyHitsAndPrefixHitCount)
+TEST_F(KvClientNidsTest, QueryReportsHitsPrefixAndValueSizes)
 {
+    // The fixture config has no namespace value sizes; re-create a client with them.
+    client_.reset();
+    nids_stub_reset();
+    nids_stub_reset_regions();
+
+    auto config = MakeConfig();
+    config.namespaceValueSizes["tenantA"] = 4096;
+    auto owned = CreateKvClientNids();
+    ASSERT_NE(owned, nullptr);
+    const auto initStatus = owned->Init(config);
+    ASSERT_TRUE(initStatus.ok()) << initStatus.message;
+
     const std::uint8_t bitmap[] = {1, 1, 0, 1};
     nids_stub_set_exists_bitmap(bitmap, 4);
 
@@ -456,19 +468,18 @@ TEST_F(KvClientNidsTest, QueryExactModeReportsPerKeyHitsAndPrefixHitCount)
     for (std::uint64_t index = 0; index < 4; ++index) {
         keys.emplace_back(CacheKey::FromBytes(MakeBinaryKey(index)));
     }
-    // EXACT expands the backend bitmap into per-key results and counts the leading hits
-    // into prefixHitKeys; valueSizes are no longer reported by the NIDS backend.
     IoContext options{};
     TaskId taskId = kInvalidTaskId;
-    const auto submitStatus =
-        client_->QueryAsync("tenantA", keys, taskId, options, QueryMode::EXACT);
+    const auto submitStatus = owned->QueryAsync("tenantA", keys, taskId, options, QueryMode::EXACT);
     ASSERT_TRUE(submitStatus.ok()) << submitStatus.message;
     TaskResult result;
-    const auto status = client_->Wait(taskId, 1000, result);
+    const auto status = owned->Wait(taskId, 1000, result);
     ASSERT_TRUE(status.ok()) << status.message;
     ASSERT_TRUE(result.queryResult.has_value());
     EXPECT_EQ(result.queryResult->exists, (std::vector<std::uint8_t>{1, 1, 0, 1}));
     EXPECT_EQ(result.queryResult->prefixHitKeys, 2U);
+    ASSERT_EQ(result.queryResult->valueSizes.size(), 4U);
+    EXPECT_EQ(result.queryResult->valueSizes[0], 4096U);
     ASSERT_EQ(result.entryStatus.size(), 4U);
     EXPECT_EQ(result.entryStatus[0].code, StatusCode::ENTRY_KEY_EXIST);
     EXPECT_EQ(result.entryStatus[2].code, StatusCode::ENTRY_KEY_NOT_EXIST);
