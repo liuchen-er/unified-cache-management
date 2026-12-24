@@ -120,20 +120,18 @@ struct Status {
 };
 
 // Per-request namespace and work that must finish before IO dispatch.
+enum class QueryMode : std::uint8_t {
+    PREFIX = 0,
+    EXACT = 1,
+    REVERSED = 2,
+};
+
 struct IoContext {
-    explicit IoContext(std::string namespaceName) : kvns(std::move(namespaceName)) {}
-    // Base storage namespace for the request. The client may refine it per engine key
-    // using cache group, pool, or pipeline stage information.
-    std::string kvns;
-
-    std::uint64_t epoch{kInvalidEpoch};
-
-    // 0 : exact match  1: prefix match  2-255: reserved
-    std::uint8_t queryMatchMode{0};
-
     // Runs once on the client worker; captured resources must remain valid until completion.
     std::function<Status()> prerequisite;
-
+    std::uint64_t epoch{kInvalidEpoch};
+    // Selects exact vs prefix matching for QueryAsync; EXACT keeps legacy behavior.
+    QueryMode queryMode{QueryMode::EXACT};
     bool HasEpoch() const noexcept { return epoch != kInvalidEpoch; }
 };
 

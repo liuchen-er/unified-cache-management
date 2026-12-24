@@ -623,10 +623,10 @@ private:
                                                "prerequisite event synchronization failed");
             };
         }
-        kv::IoContext ioContext{""};
+        kv::IoContext ioContext{};
         ioContext.prerequisite = std::move(prerequisite);
-        auto status = store ? client_->StoreAsync(entries.Value(), taskId, ioContext)
-                            : client_->LoadAsync(entries.Value(), taskId);
+        auto status = store ? client_->StoreAsync("", entries.Value(), taskId, ioContext)
+                            : client_->LoadAsync("", entries.Value(), taskId);
         if (!status.ok()) {
             LogAsuStatus("submit task", status);
             return ConvertStatus(status);
@@ -1001,7 +1001,7 @@ private:
     AsuStatus Query(const std::vector<kv::CacheKey>& keys, kv::QueryResult& result) const
     {
         kv::TaskId taskId = kv::kInvalidTaskId;
-        auto status = client_->QueryAsync(keys, taskId);
+        auto status = client_->QueryAsync("", keys, taskId);
         if (!status.ok()) { return status; }
 
         kv::TaskResult taskResult;

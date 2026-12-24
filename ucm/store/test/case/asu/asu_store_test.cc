@@ -100,8 +100,8 @@ public:
         return kv::Status::OK();
     }
 
-    kv::Status QueryAsync(const std::vector<kv::CacheKey>& keys, kv::TaskId& taskId,
-                          const kv::IoContext& = kv::IoContext{""}) override
+    kv::Status QueryAsync(std::string, const std::vector<kv::CacheKey>& keys, kv::TaskId& taskId,
+                          const kv::IoContext& = kv::IoContext{}) override
     {
         if (!initialized_) { return NotInitialized(); }
         if (!state_->queryStatus.ok()) { return state_->queryStatus; }
@@ -125,15 +125,23 @@ public:
         return kv::Status::OK();
     }
 
-    kv::Status LoadAsync(const std::vector<kv::KVBuffer>& entries, kv::TaskId& taskId,
-                         const kv::IoContext& = kv::IoContext{""}) override
+    kv::Status LoadAsync(std::string, const std::vector<kv::KVBuffer>& entries, kv::TaskId& taskId,
+                         const kv::IoContext& = kv::IoContext{}) override
     {
         state_->lastLoadEntries = entries;
         return Submit(entries, taskId);
     }
 
-    kv::Status StoreAsync(const std::vector<kv::KVBuffer>& entries, kv::TaskId& taskId,
-                          const kv::IoContext& options = kv::IoContext{""}) override
+    // Placeholder wiring: mirrors LoadAsync until the consistence implementation lands.
+    kv::Status LoadAsyncWithConsistence(std::string kvns, const std::vector<kv::KVBuffer>& entries,
+                                        kv::TaskId& taskId,
+                                        const kv::IoContext& = kv::IoContext{}) override
+    {
+        return LoadAsync(std::move(kvns), entries, taskId);
+    }
+
+    kv::Status StoreAsync(std::string, const std::vector<kv::KVBuffer>& entries, kv::TaskId& taskId,
+                          const kv::IoContext& options = kv::IoContext{}) override
     {
         state_->lastStoreWait = options.prerequisite;
         state_->lastStoreEntries = entries;
@@ -141,8 +149,8 @@ public:
         return Submit(entries, taskId);
     }
 
-    kv::Status DeleteAsync(const std::vector<kv::CacheKey>& keys, kv::TaskId& taskId,
-                           const kv::IoContext& = kv::IoContext{""}) override
+    kv::Status DeleteAsync(std::string, const std::vector<kv::CacheKey>& keys, kv::TaskId& taskId,
+                           const kv::IoContext& = kv::IoContext{}) override
     {
         for (const auto& key : keys) { storedKeys_.erase(key); }
         return Submit(keys.size(), taskId);

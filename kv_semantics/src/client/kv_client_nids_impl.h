@@ -61,14 +61,18 @@ public:
     Status Init(const KvClientConfig& config) override;
     Status Shutdown() override;
 
-    Status QueryAsync(const std::vector<CacheKey>& keys, TaskId& taskId,
-                      const IoContext& options = IoContext{""}) override;
-    Status LoadAsync(const std::vector<KVBuffer>& entries, TaskId& taskId,
-                     const IoContext& options = IoContext{""}) override;
-    Status StoreAsync(const std::vector<KVBuffer>& entries, TaskId& taskId,
-                      const IoContext& options = IoContext{""}) override;
-    Status DeleteAsync(const std::vector<CacheKey>& keys, TaskId& taskId,
-                       const IoContext& options = IoContext{""}) override;
+    Status QueryAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
+                      const IoContext& options = IoContext{}) override;
+    Status LoadAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
+                     const IoContext& options = IoContext{}) override;
+    // Placeholder wiring: behaves as LoadAsync until the consistence implementation lands.
+    Status LoadAsyncWithConsistence(std::string kvns, const std::vector<KVBuffer>& entries,
+                                    TaskId& taskId,
+                                    const IoContext& options = IoContext{}) override;
+    Status StoreAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
+                      const IoContext& options = IoContext{}) override;
+    Status DeleteAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
+                       const IoContext& options = IoContext{}) override;
 
     // Probes nids_kv_check for submitted tasks; never consumes the task.
     bool Check(TaskId taskId) override;
@@ -95,7 +99,7 @@ private:
         TaskId taskId{kInvalidTaskId};
         OpType opType{OpType::LOAD};
         std::uint32_t kvnsid{0};
-        // QUERY with IoContext::queryMatchMode == 1: report the longest existing
+        // QUERY with IoContext::queryMode == QueryMode::PREFIX: report the longest existing
         // key prefix (nids_kv_exist_prefix) instead of per-key flags.
         bool usePrefixExist{false};
         std::function<Status()> prerequisite;
@@ -157,12 +161,13 @@ private:
         std::size_t& count_;
     };
 
-    Status SubmitKeys(OpType opType, const std::vector<CacheKey>& keys, TaskId& taskId,
-                      const IoContext& options);
-    Status SubmitEntries(OpType opType, const std::vector<KVBuffer>& entries, TaskId& taskId,
+    Status SubmitKeys(OpType opType, const std::string& kvns, const std::vector<CacheKey>& keys,
+                      TaskId& taskId, const IoContext& options);
+    Status SubmitEntries(OpType opType, const std::string& kvns,
+                         const std::vector<KVBuffer>& entries, TaskId& taskId,
                          const IoContext& options);
-    // Resolves the request namespace; empty options.kvns falls back to the configured id.
-    std::uint32_t ResolveKvnsid(const IoContext& options) const;
+    // Resolves the request namespace; an empty kvns falls back to the configured id.
+    std::uint32_t ResolveKvnsid(const std::string& kvns) const;
     // Rejects requests above maxIoCount_; the client never splits a request.
     Status CheckIoCount(std::size_t count, const char* opName) const;
     // Translates one buffer into NIDS arguments, validating the registered region.

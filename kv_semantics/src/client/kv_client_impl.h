@@ -79,17 +79,21 @@ public:
     Status Shutdown() override;
 
     // Submits query operations to routed transports.
-    Status QueryAsync(const std::vector<CacheKey>& keys, TaskId& taskId,
-                      const IoContext& options = IoContext{""}) override;
+    Status QueryAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
+                      const IoContext& options = IoContext{}) override;
     // Submits load operations to routed transports.
-    Status LoadAsync(const std::vector<KVBuffer>& entries, TaskId& taskId,
-                     const IoContext& options = IoContext{""}) override;
+    Status LoadAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
+                     const IoContext& options = IoContext{}) override;
+    // Placeholder wiring: behaves as LoadAsync until the consistence implementation lands.
+    Status LoadAsyncWithConsistence(std::string kvns, const std::vector<KVBuffer>& entries,
+                                    TaskId& taskId,
+                                    const IoContext& options = IoContext{}) override;
     // Submits store operations to routed transports.
-    Status StoreAsync(const std::vector<KVBuffer>& entries, TaskId& taskId,
-                      const IoContext& options = IoContext{""}) override;
+    Status StoreAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
+                      const IoContext& options = IoContext{}) override;
     // Submits delete operations to routed transports.
-    Status DeleteAsync(const std::vector<CacheKey>& keys, TaskId& taskId,
-                       const IoContext& options = IoContext{""}) override;
+    Status DeleteAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
+                       const IoContext& options = IoContext{}) override;
 
     // Checks an aggregate task.
     bool Check(TaskId taskId) override;
@@ -109,11 +113,12 @@ private:
     };
 
     // Creates and queues one entry-based client task.
-    Status SubmitAsync(AsuOpType opType, const std::vector<KVBuffer>& entries, TaskId& taskId,
+    Status SubmitAsync(AsuOpType opType, const std::string& kvns,
+                       const std::vector<KVBuffer>& entries, TaskId& taskId,
                        const IoContext& options);
     // Creates and queues one key-based client task.
-    Status SubmitAsync(AsuOpType opType, const std::vector<CacheKey>& keys, TaskId& taskId,
-                       const IoContext& options);
+    Status SubmitAsync(AsuOpType opType, const std::string& kvns, const std::vector<CacheKey>& keys,
+                       TaskId& taskId, const IoContext& options);
 
     // Runs queued tasks until shutdown and the queue are both complete.
     void WorkerLoop();

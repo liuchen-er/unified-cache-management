@@ -339,10 +339,10 @@ KvClientNidsImpl::WaiterScope::~WaiterScope()
     cv_.notify_all();
 }
 
-std::uint32_t KvClientNidsImpl::ResolveKvnsid(const IoContext& options) const
+std::uint32_t KvClientNidsImpl::ResolveKvnsid(const std::string& kvns) const
 {
-    if (options.kvns.empty()) { return configuredNamespaceId_; }
-    return HashNamespace(options.kvns);
+    if (kvns.empty()) { return configuredNamespaceId_; }
+    return HashNamespace(kvns);
 }
 
 Status KvClientNidsImpl::CheckIoCount(std::size_t count, const char* opName) const
@@ -403,8 +403,9 @@ Status KvClientNidsImpl::BuildEntry(const KVBuffer& buffer, std::uint64_t keyLow
     return Status::OK();
 }
 
-Status KvClientNidsImpl::SubmitEntries(OpType opType, const std::vector<KVBuffer>& entries,
-                                       TaskId& taskId, const IoContext& options)
+Status KvClientNidsImpl::SubmitEntries(OpType opType, const std::string& kvns,
+                                       const std::vector<KVBuffer>& entries, TaskId& taskId,
+                                       const IoContext& options)
 {
     taskId = kInvalidTaskId;
     if (!initialized_.load()) { return NotInitialized(); }
@@ -414,12 +415,12 @@ Status KvClientNidsImpl::SubmitEntries(OpType opType, const std::vector<KVBuffer
     auto task = std::make_shared<Task>();
     task->opType = opType;
     task->submittedAt = std::chrono::steady_clock::now();
-    task->kvnsid = ResolveKvnsid(options);
+    task->kvnsid = ResolveKvnsid(kvns);
     task->prerequisite = options.prerequisite;
     task->entries.reserve(entries.size());
     for (const auto& buffer : entries) {
         ResolvedCacheKey resolved;
-        auto status = keyResolver_->Resolve(buffer.key, options.kvns, resolved);
+        auto status = keyResolver_->Resolve(buffer.key, kvns, resolved);
         if (!status.ok()) { return status; }
         Entry entry;
         status = BuildEntry(buffer, KeyLow(resolved.keyBytes), entry);
@@ -436,8 +437,9 @@ Status KvClientNidsImpl::SubmitEntries(OpType opType, const std::vector<KVBuffer
     return Status::OK();
 }
 
-Status KvClientNidsImpl::SubmitKeys(OpType opType, const std::vector<CacheKey>& keys,
-                                    TaskId& taskId, const IoContext& options)
+Status KvClientNidsImpl::SubmitKeys(OpType opType, const std::string& kvns,
+                                    const std::vector<CacheKey>& keys, TaskId& taskId,
+                                    const IoContext& options)
 {
     taskId = kInvalidTaskId;
     if (!initialized_.load()) { return NotInitialized(); }
@@ -445,7 +447,8 @@ Status KvClientNidsImpl::SubmitKeys(OpType opType, const std::vector<CacheKey>& 
     if (!countStatus.ok()) { return countStatus; }
     // existPrefix is an optional library symbol; reject prefix queries up front so a
     // request can never enqueue into a worker that would have to fail without a code.
-    if (opType == OpType::QUERY && options.queryMatchMode == 1U && api_.existPrefix == nullptr) {
+    if (opType == OpType::QUERY && options.queryMode == QueryMode::PREFIX &&
+        api_.existPrefix == nullptr) {
         return Status::Error(StatusCode::UNSUPPORTED,
                              "prefix exist is requested but the loaded library does not export "
                              "nids_kv_exist_prefix");
@@ -453,14 +456,14 @@ Status KvClientNidsImpl::SubmitKeys(OpType opType, const std::vector<CacheKey>& 
 
     auto task = std::make_shared<Task>();
     task->opType = opType;
-    task->usePrefixExist = opType == OpType::QUERY && options.queryMatchMode == 1U;
+    task->usePrefixExist = opType == OpType::QUERY && options.queryMode == QueryMode::PREFIX;
     task->submittedAt = std::chrono::steady_clock::now();
-    task->kvnsid = ResolveKvnsid(options);
+    task->kvnsid = ResolveKvnsid(kvns);
     task->prerequisite = options.prerequisite;
     task->keys.reserve(keys.size());
     for (const auto& key : keys) {
         ResolvedCacheKey resolved;
-        auto status = keyResolver_->Resolve(key, options.kvns, resolved);
+        auto status = keyResolver_->Resolve(key, kvns, resolved);
         if (!status.ok()) { return status; }
         task->keys.emplace_back(KeyLow(resolved.keyBytes));
     }
@@ -514,28 +517,36 @@ Status KvClientNidsImpl::Enqueue(const TaskPtr& task)
     return Status::OK();
 }
 
-Status KvClientNidsImpl::QueryAsync(const std::vector<CacheKey>& keys, TaskId& taskId,
-                                    const IoContext& options)
+Status KvClientNidsImpl::QueryAsync(std::string kvns, const std::vector<CacheKey>& keys,
+                                    TaskId& taskId, const IoContext& options)
 {
-    return SubmitKeys(OpType::QUERY, keys, taskId, options);
+    return SubmitKeys(OpType::QUERY, kvns, keys, taskId, options);
 }
 
-Status KvClientNidsImpl::DeleteAsync(const std::vector<CacheKey>& keys, TaskId& taskId,
-                                     const IoContext& options)
+Status KvClientNidsImpl::DeleteAsync(std::string kvns, const std::vector<CacheKey>& keys,
+                                     TaskId& taskId, const IoContext& options)
 {
-    return SubmitKeys(OpType::DELETE, keys, taskId, options);
+    return SubmitKeys(OpType::DELETE, kvns, keys, taskId, options);
 }
 
-Status KvClientNidsImpl::LoadAsync(const std::vector<KVBuffer>& entries, TaskId& taskId,
-                                   const IoContext& options)
+Status KvClientNidsImpl::LoadAsync(std::string kvns, const std::vector<KVBuffer>& entries,
+                                   TaskId& taskId, const IoContext& options)
 {
-    return SubmitEntries(OpType::LOAD, entries, taskId, options);
+    return SubmitEntries(OpType::LOAD, kvns, entries, taskId, options);
 }
 
-Status KvClientNidsImpl::StoreAsync(const std::vector<KVBuffer>& entries, TaskId& taskId,
-                                    const IoContext& options)
+Status KvClientNidsImpl::LoadAsyncWithConsistence(std::string kvns,
+                                                  const std::vector<KVBuffer>& entries,
+                                                  TaskId& taskId, const IoContext& options)
 {
-    return SubmitEntries(OpType::STORE, entries, taskId, options);
+    // Placeholder: forward to the regular load path until the consistence semantics land.
+    return SubmitEntries(OpType::LOAD, kvns, entries, taskId, options);
+}
+
+Status KvClientNidsImpl::StoreAsync(std::string kvns, const std::vector<KVBuffer>& entries,
+                                    TaskId& taskId, const IoContext& options)
+{
+    return SubmitEntries(OpType::STORE, kvns, entries, taskId, options);
 }
 
 void KvClientNidsImpl::WorkerLoop()
