@@ -45,12 +45,12 @@ std::int64_t CurrentNs()
 }
 
 /** input 的 ns 作为显式 kvns 参数随调用下发：协议帧 namespace id 由 kv client 哈希派生（与对端 view
- * 同口径）；exist 的 prefix 经 IoContext.queryMode 显式下发（缺省 EXACT 精确匹配），工具行为不随 kv
+ * 同口径）；exist 的 prefix 经 QueryAsync 尾参显式下发（缺省 EXACT 精确匹配），工具行为不随 kv
  * client conf 漂移 */
 kv::IoContext MakeIoContext(const Request &request)
 {
+    (void)request;
     kv::IoContext options;
-    options.queryMode = request.prefix ? kv::QueryMode::PREFIX : kv::QueryMode::EXACT;
     return options;
 }
 
@@ -114,8 +114,9 @@ bool Executor::Submit(OpType op, const Request &request, kv::TaskId &taskId, std
     bool submitted = false;
     switch (op) {
         case OpType::QUERY:
-            submitted =
-                client_->QueryAsync(request.ns, request.keys, taskId, MakeIoContext(request), err);
+            submitted = client_->QueryAsync(
+                request.ns, request.keys, taskId, MakeIoContext(request),
+                request.prefix ? kv::QueryMode::PREFIX : kv::QueryMode::EXACT, err);
             break;
         case OpType::STORE:
             submitted = client_->StoreAsync(request.ns, request.entries, taskId,

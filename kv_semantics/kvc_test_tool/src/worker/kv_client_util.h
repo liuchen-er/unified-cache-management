@@ -50,7 +50,8 @@ public:
                                   kv::TaskId &taskId, const kv::IoContext &options,
                                   std::string &err);
     bool QueryAsync(const std::string &kvns, const std::vector<kv::CacheKey> &keys,
-                    kv::TaskId &taskId, const kv::IoContext &options, std::string &err);
+                    kv::TaskId &taskId, const kv::IoContext &options, kv::QueryMode queryMode,
+                    std::string &err);
     bool DeleteAsync(const std::string &kvns, const std::vector<kv::CacheKey> &keys,
                      kv::TaskId &taskId, const kv::IoContext &options, std::string &err);
 

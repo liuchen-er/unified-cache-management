@@ -248,8 +248,9 @@ Status KvClientImpl::Shutdown()
 }
 
 Status KvClientImpl::QueryAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
-                                const IoContext& options)
+                                const IoContext& options, QueryMode queryMode)
 {
+    (void)queryMode;  // The provider path has no prefix/exact distinction yet.
     auto status = SubmitAsync(AsuOpType::QUERY, kvns, keys, taskId, options);
     RecordSubmit(AsuOpType::QUERY, keys.size(), status);
     if (IsRefreshNeeded(status)) { RequestBackgroundRefresh(); }

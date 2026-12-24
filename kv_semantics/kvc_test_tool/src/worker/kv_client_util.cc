@@ -135,13 +135,14 @@ bool KvClientUtil::LoadAsyncWithConsistence(const std::string &kvns,
 }
 
 bool KvClientUtil::QueryAsync(const std::string &kvns, const std::vector<kv::CacheKey> &keys,
-                              kv::TaskId &taskId, const kv::IoContext &options, std::string &err)
+                              kv::TaskId &taskId, const kv::IoContext &options,
+                              kv::QueryMode queryMode, std::string &err)
 {
     if (!initialized_) {
         err = "kv client not initialized";
         return false;
     }
-    kv::Status status = client_->QueryAsync(kvns, keys, taskId, options);
+    kv::Status status = client_->QueryAsync(kvns, keys, taskId, options, queryMode);
     if (!status.ok()) {
         err = "query task submit failed: " + status.message;
         return false;

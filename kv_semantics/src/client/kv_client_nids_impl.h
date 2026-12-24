@@ -62,17 +62,16 @@ public:
     Status Shutdown() override;
 
     Status QueryAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
-                      const IoContext& options = IoContext{}) override;
+                      const IoContext& options = {},
+                      QueryMode queryMode = QueryMode::EXACT) override;
     Status LoadAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
-                     const IoContext& options = IoContext{}) override;
-    // Placeholder wiring: behaves as LoadAsync until the consistence implementation lands.
+                     const IoContext& options = {}) override;
     Status LoadAsyncWithConsistence(std::string kvns, const std::vector<KVBuffer>& entries,
-                                    TaskId& taskId,
-                                    const IoContext& options = IoContext{}) override;
+                                    TaskId& taskId, const IoContext& options = {}) override;
     Status StoreAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
-                      const IoContext& options = IoContext{}) override;
+                      const IoContext& options = {}) override;
     Status DeleteAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
-                       const IoContext& options = IoContext{}) override;
+                       const IoContext& options = {}) override;
 
     // Probes nids_kv_check for submitted tasks; never consumes the task.
     bool Check(TaskId taskId) override;
@@ -99,9 +98,11 @@ private:
         TaskId taskId{kInvalidTaskId};
         OpType opType{OpType::LOAD};
         std::uint32_t kvnsid{0};
-        // QUERY with IoContext::queryMode == QueryMode::PREFIX: report the longest existing
-        // key prefix (nids_kv_exist_prefix) instead of per-key flags.
+        // QUERY with QueryMode::PREFIX: report the longest existing key prefix
+        // (nids_kv_exist_prefix) instead of per-key flags.
         bool usePrefixExist{false};
+        // LOAD 且为强一致读时置 true；决定 worker 选择哪个 ABI。
+        bool integrityCheck{false};
         std::function<Status()> prerequisite;
         std::vector<Entry> entries;
         std::vector<std::uint64_t> keys;
@@ -162,11 +163,11 @@ private:
     };
 
     Status SubmitKeys(OpType opType, const std::string& kvns, const std::vector<CacheKey>& keys,
-                      TaskId& taskId, const IoContext& options);
+                      TaskId& taskId, const IoContext& options, QueryMode queryMode);
     Status SubmitEntries(OpType opType, const std::string& kvns,
                          const std::vector<KVBuffer>& entries, TaskId& taskId,
-                         const IoContext& options);
-    // Resolves the request namespace; an empty kvns falls back to the configured id.
+                         const IoContext& options, bool integrityCheck);
+    // Resolves the request namespace; empty kvns falls back to the configured id.
     std::uint32_t ResolveKvnsid(const std::string& kvns) const;
     // Rejects requests above maxIoCount_; the client never splits a request.
     Status CheckIoCount(std::size_t count, const char* opName) const;
@@ -248,8 +249,6 @@ private:
 
     mutable std::mutex regionMu_;
     std::unordered_map<MRHandle, Region> regions_;
-
-    std::unordered_map<std::uint32_t, std::size_t> valueSizesByKvnsid_;
 };
 
 }  // namespace kv

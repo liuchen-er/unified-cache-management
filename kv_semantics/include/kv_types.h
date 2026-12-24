@@ -130,8 +130,6 @@ struct IoContext {
     // Runs once on the client worker; captured resources must remain valid until completion.
     std::function<Status()> prerequisite;
     std::uint64_t epoch{kInvalidEpoch};
-    // Selects exact vs prefix matching for QueryAsync; EXACT keeps legacy behavior.
-    QueryMode queryMode{QueryMode::EXACT};
     bool HasEpoch() const noexcept { return epoch != kInvalidEpoch; }
 };
 
