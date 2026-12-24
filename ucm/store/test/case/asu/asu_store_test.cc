@@ -126,7 +126,7 @@ public:
     }
 
     kv::Status LoadAsync(std::string, const std::vector<kv::KVBuffer>& entries, kv::TaskId& taskId,
-                         const kv::IoContext& = kv::IoContext{}) override
+                         const kv::IoContext& = {}) override
     {
         state_->lastLoadEntries = entries;
         return Submit(entries, taskId);
@@ -134,14 +134,13 @@ public:
 
     // The fake backend performs no integrity validation, so this mirrors LoadAsync.
     kv::Status LoadAsyncWithConsistence(std::string kvns, const std::vector<kv::KVBuffer>& entries,
-                                        kv::TaskId& taskId,
-                                        const kv::IoContext& = kv::IoContext{}) override
+                                        kv::TaskId& taskId, const kv::IoContext& = {}) override
     {
         return LoadAsync(std::move(kvns), entries, taskId);
     }
 
     kv::Status StoreAsync(std::string, const std::vector<kv::KVBuffer>& entries, kv::TaskId& taskId,
-                          const kv::IoContext& options = kv::IoContext{}) override
+                          const kv::IoContext& options = {}) override
     {
         state_->lastStoreWait = options.prerequisite;
         state_->lastStoreEntries = entries;
@@ -150,7 +149,7 @@ public:
     }
 
     kv::Status DeleteAsync(std::string, const std::vector<kv::CacheKey>& keys, kv::TaskId& taskId,
-                           const kv::IoContext& = kv::IoContext{}) override
+                           const kv::IoContext& = {}) override
     {
         for (const auto& key : keys) { storedKeys_.erase(key); }
         return Submit(keys.size(), taskId);
@@ -739,7 +738,7 @@ TEST(UCAsuStoreTest, MergesNidsSettingsWhenConfigFileSelectsBackend)
     EXPECT_EQ(clientConfig.attrs.at("nids.main_config_path"), "/tmp/nids-main-from-file.conf");
     ASSERT_EQ(clientConfig.attrs.count("nids.library_path"), 1U);
     EXPECT_EQ(clientConfig.attrs.at("nids.library_path"), "/tmp/librdma-from-yaml.so");
-    // AsuStore does not pass IoContext::kvns yet, so kv_ns_ids supplies the namespace.
+    // AsuStore passes an empty kvns, so kv_ns_ids supplies the namespace.
     ASSERT_EQ(clientConfig.attrs.count("nids.kv_ns_id"), 1U);
     EXPECT_EQ(clientConfig.attrs.at("nids.kv_ns_id"), "100");
 }

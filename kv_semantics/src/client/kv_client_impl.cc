@@ -250,7 +250,7 @@ Status KvClientImpl::Shutdown()
 Status KvClientImpl::QueryAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
                                 const IoContext& options, QueryMode queryMode)
 {
-    (void)queryMode;  // The provider path has no prefix/exact distinction yet.
+    (void)queryMode;  // ASU transport routes every query mode the same way today.
     auto status = SubmitAsync(AsuOpType::QUERY, kvns, keys, taskId, options);
     RecordSubmit(AsuOpType::QUERY, keys.size(), status);
     if (IsRefreshNeeded(status)) { RequestBackgroundRefresh(); }
@@ -272,9 +272,12 @@ Status KvClientImpl::LoadAsyncWithConsistence(std::string kvns,
                                               const std::vector<KVBuffer>& entries, TaskId& taskId,
                                               const IoContext& options)
 {
-    // The provider path performs no integrity validation yet, so a strong-consistency read
-    // behaves as a regular load here.
-    return LoadAsync(std::move(kvns), entries, taskId, options);
+    (void)kvns;
+    (void)entries;
+    (void)options;
+    taskId = kInvalidTaskId;
+    return Status::Error(StatusCode::UNSUPPORTED,
+                         "strong-consistency read is not supported on the ASU transport backend");
 }
 
 Status KvClientImpl::StoreAsync(std::string kvns, const std::vector<KVBuffer>& entries,

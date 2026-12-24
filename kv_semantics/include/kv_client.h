@@ -23,7 +23,9 @@
  */
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 #include "kv_types.h"
 
@@ -40,28 +42,23 @@ public:
     virtual Status Shutdown() = 0;
 
     // Submits an asynchronous existence query and returns a task ID for retrieving its result.
-    // queryMode selects exact vs prefix matching; PREFIX is the default and callers wanting
-    // per-key exact results pass QueryMode::EXACT explicitly.
     virtual Status QueryAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
-                              const IoContext& options = IoContext{},
+                              const IoContext& options = {},
                               QueryMode queryMode = QueryMode::PREFIX) = 0;
     // Submits asynchronous reads into the supplied buffers and returns a task ID.
     virtual Status LoadAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
-                             const IoContext& options = IoContext{}) = 0;
-
-    // Submits strong-consistency reads: requests integrity validation of the returned
-    // value blocks from backends that support it.
+                             const IoContext& options = {}) = 0;
+    // Submits asynchronous strong-consistency reads that also validate value-block integrity.
+    // Backends without an integrity-checked read path report UNSUPPORTED.
     virtual Status LoadAsyncWithConsistence(std::string kvns, const std::vector<KVBuffer>& entries,
-                                            TaskId& taskId,
-                                            const IoContext& options = IoContext{}) = 0;
-
+                                            TaskId& taskId, const IoContext& options = {}) = 0;
     // Submits asynchronous writes. The optional prerequisite runs once on the client worker
     // before dispatch; its error completes the task without IO. Exceptions become INTERNAL_ERROR.
     virtual Status StoreAsync(std::string kvns, const std::vector<KVBuffer>& entries,
-                              TaskId& taskId, const IoContext& options = IoContext{}) = 0;
+                              TaskId& taskId, const IoContext& options = {}) = 0;
     // Submits asynchronous deletion of the supplied keys and returns a task ID.
     virtual Status DeleteAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
-                               const IoContext& options = IoContext{}) = 0;
+                               const IoContext& options = {}) = 0;
 
     // Checks completion without consuming the task, returning true also for an unknown task ID.
     virtual bool Check(TaskId taskId) = 0;

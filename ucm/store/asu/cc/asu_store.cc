@@ -257,7 +257,7 @@ kv::TransportConfig BuildTransportConfig(const Config& config, std::size_t index
 // only names the backend still gets these. emplace keeps file values authoritative.
 void ApplyNidsAttrs(const Config& config, kv::KvClientConfig& asuConfig)
 {
-    // AsuStore never passes IoContext::kvns, so the namespace comes from kv_ns_ids with
+    // AsuStore passes an empty kvns, so the namespace comes from kv_ns_ids with
     // the same selection rule as the transport path. NIDS does not require one.
     if (!config.kvNsIds.empty()) {
         const std::size_t kvNsIndex = config.uniqueId.find("_fawa_wa") == std::string::npos ? 0 : 1;
@@ -1009,6 +1009,8 @@ private:
     AsuStatus Query(const std::vector<kv::CacheKey>& keys, kv::QueryResult& result) const
     {
         kv::TaskId taskId = kv::kInvalidTaskId;
+        // EXACT keeps the per-key exists bitmap the store consumes; the default PREFIX
+        // mode would route the NIDS backend to a longest-prefix probe instead.
         auto status = client_->QueryAsync("", keys, taskId, {}, kv::QueryMode::EXACT);
         if (!status.ok()) { return status; }
 

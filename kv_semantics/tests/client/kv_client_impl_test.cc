@@ -534,7 +534,7 @@ Status QueryAndWait(KvClient& client, const std::vector<CacheKey>& keys, QueryRe
                     std::uint64_t timeoutMs = 0)
 {
     TaskId taskId{kInvalidTaskId};
-    auto status = client.QueryAsync("", keys, taskId, IoContext{}, QueryMode::EXACT);
+    auto status = client.QueryAsync("", keys, taskId);
     if (!status.ok()) { return status; }
 
     TaskResult taskResult;
@@ -1237,8 +1237,7 @@ TEST(KvClientImplTest, QueryAsync_CompletesThroughTransportCallback)
     ASSERT_TRUE(client->Init(MakeConfig({10})).ok());
 
     TaskId taskId{kInvalidTaskId};
-    auto status =
-        client->QueryAsync("", {MakeCacheKey("k15")}, taskId, IoContext{}, QueryMode::EXACT);
+    auto status = client->QueryAsync("", {MakeCacheKey("k15")}, taskId);
     ASSERT_TRUE(status.ok()) << status.message;
     ASSERT_NE(taskId, kInvalidTaskId);
 
@@ -2497,8 +2496,7 @@ TEST(KvClientImplTest, BinaryRequestsUseTheNamespaceFromTransportConfig)
     ASSERT_TRUE(client->Init(config).ok());
 
     TaskId task = kInvalidTaskId;
-    ASSERT_TRUE(
-        client->QueryAsync("", {MakeCacheKey("k1")}, task, IoContext{}, QueryMode::EXACT).ok());
+    ASSERT_TRUE(client->QueryAsync("", {MakeCacheKey("k1")}, task).ok());
     TaskResult result;
     ASSERT_TRUE(client->Wait(task, 100, result).ok());
     ASSERT_EQ(state->submittedNamespaceGroups.size(), 1U);
@@ -2520,21 +2518,20 @@ TEST(KvClientImplTest, EveryOperationUsesPerKeyNamespacesAndPreservesCallerOffse
     };
     const std::vector<CacheKey> keys{entries[0].key, entries[1].key, entries[2].key};
     auto resolver = CreateDefaultKeyResolver(config.keyResolution, 6);
-    IoContext options;
-    const std::string kvns{"tenant"};
+    IoContext options{};
     std::vector<ResolvedCacheKey> expected(keys.size());
     for (std::size_t i = 0; i < keys.size(); ++i) {
-        ASSERT_TRUE(resolver->Resolve(keys[i], kvns, expected[i]).ok());
+        ASSERT_TRUE(resolver->Resolve(keys[i], "tenant", expected[i]).ok());
     }
     EXPECT_EQ(expected[0].keyBytes, expected[1].keyBytes);
     EXPECT_NE(expected[0].gnsid, expected[1].gnsid);
     for (int op = 0; op < 4; ++op) {
         state->submittedNamespaceGroups.clear();
         TaskId task = kInvalidTaskId;
-        auto status = op == 0   ? client->StoreAsync(kvns, entries, task, options)
-                      : op == 1 ? client->LoadAsync(kvns, entries, task, options)
-                      : op == 2 ? client->QueryAsync(kvns, keys, task, options, QueryMode::EXACT)
-                                : client->DeleteAsync(kvns, keys, task, options);
+        auto status = op == 0   ? client->StoreAsync("tenant", entries, task, options)
+                      : op == 1 ? client->LoadAsync("tenant", entries, task, options)
+                      : op == 2 ? client->QueryAsync("tenant", keys, task, options)
+                                : client->DeleteAsync("tenant", keys, task, options);
         ASSERT_TRUE(status.ok()) << status.message;
         TaskResult result;
         ASSERT_TRUE(client->Wait(task, 100, result).ok());
@@ -2568,8 +2565,7 @@ TEST(KvClientImplTest, InvalidKeysAreRejectedBeforeAnyOperationIsSubmitted)
     EXPECT_EQ(client->StoreAsync("", entries, task).code, StatusCode::INVALID_ARGUMENT);
     EXPECT_EQ(task, kInvalidTaskId);
     EXPECT_EQ(client->LoadAsync("", entries, task).code, StatusCode::INVALID_ARGUMENT);
-    EXPECT_EQ(client->QueryAsync("", {key}, task, IoContext{}, QueryMode::EXACT).code,
-              StatusCode::INVALID_ARGUMENT);
+    EXPECT_EQ(client->QueryAsync("", {key}, task).code, StatusCode::INVALID_ARGUMENT);
     EXPECT_EQ(client->DeleteAsync("", {key}, task).code, StatusCode::INVALID_ARGUMENT);
     EXPECT_TRUE(state->submittedOpTypes.empty());
 }

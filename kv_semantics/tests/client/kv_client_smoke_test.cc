@@ -184,7 +184,7 @@ Status QueryAndWait(KvClient& client, const std::vector<CacheKey>& keys, QueryRe
                     std::uint64_t timeoutMs)
 {
     TaskId taskId{kInvalidTaskId};
-    auto status = client.QueryAsync("", keys, taskId, IoContext{}, QueryMode::EXACT);
+    auto status = client.QueryAsync("", keys, taskId);
     if (!status.ok()) { return status; }
 
     TaskResult taskResult;

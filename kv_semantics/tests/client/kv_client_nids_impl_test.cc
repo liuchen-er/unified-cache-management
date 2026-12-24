@@ -27,7 +27,9 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -142,29 +144,56 @@ MemoryRegion MakeRegion(std::uint64_t addr, std::uint64_t size)
     return region;
 }
 
-// Must stay ahead of every other NIDS test: the process-wide context keeps the first
-// successfully loaded library, so a library missing nids_kv_get_batch_integrity can
-// only be observed before anything else loads the normal stub. Unlike the "without
-// check" stub, this one still initializes (the integrity symbol is optional), so only
-// LoadAsyncWithConsistence must refuse, not Init itself.
-TEST(KvClientNidsStandaloneTest, StrongConsistencyReadUnsupportedWithoutIntegritySymbol)
+// Runs the "missing optional integrity symbol" scenario and reports pass/fail as a
+// bool, so a forked child can turn it into an exit status without touching gtest.
+//
+// The process-wide NidsContext keeps the first successfully loaded library for the
+// lifetime of the process: Release() drops the reference count and calls nids_kv_destroy,
+// but it does not dlclose() handle_ nor reset api_/loadedPath_. If this scenario ran
+// in-process, it would poison every later strong-read test, whose LoadAsyncWithConsistence
+// would then observe api_.getBatchIntegrity == nullptr and return UNSUPPORTED. Forking a
+// child gives it a private address space where the without-integrity stub is loaded and
+// used, and the parent learns the result purely through the child's exit status.
+bool RunWithoutIntegrityScenario()
 {
     nids_stub_reset();
     nids_stub_reset_regions();
     auto client = CreateKvClientNids();
-    ASSERT_NE(client, nullptr);
+    if (client == nullptr) { return false; }
+
     auto config = MakeStrongReadConfig(NIDS_STUB_WITHOUT_INTEGRITY_PATH);
-    ASSERT_TRUE(client->Init(config).ok());
+    if (!client->Init(config).ok()) { return false; }
 
     // The unsupported check short-circuits before region validation or enqueue, so an
     // unregistered handle is enough to prove no IO is attempted.
     const std::vector<KVBuffer> entries{MakeBuffer(kInvalidMRHandle, kBaseAddr, kBlockBytes, 0, 1)};
     TaskId taskId = kInvalidTaskId + 17;
     const auto status = client->LoadAsyncWithConsistence("", entries, taskId, IoContext{});
-    EXPECT_EQ(status.code, StatusCode::UNSUPPORTED);
-    EXPECT_EQ(taskId, kInvalidTaskId);
-    EXPECT_EQ(nids_stub_call_count(), 0U);
-    EXPECT_EQ(nids_stub_pending_tasks(), 0U);
+    if (status.code != StatusCode::UNSUPPORTED) { return false; }
+    if (taskId != kInvalidTaskId) { return false; }
+    if (nids_stub_call_count() != 0U) { return false; }
+    if (nids_stub_pending_tasks() != 0U) { return false; }
+    return true;
+}
+
+// Unlike the "without check" stub, the without-integrity stub still initializes (the
+// integrity symbol is optional), so only LoadAsyncWithConsistence must refuse, not Init
+// itself. The scenario runs in a forked child so the parent's process-wide context is
+// left untouched for the strong-read tests that follow.
+TEST(KvClientNidsStandaloneTest, StrongConsistencyReadUnsupportedWithoutIntegritySymbol)
+{
+    const auto pid = ::fork();
+    ASSERT_GE(pid, 0);
+    if (pid == 0) {
+        // Child: never call into gtest or exit(); _exit avoids flushing shared IO
+        // buffers and running global teardown in the process copy.
+        ::_exit(RunWithoutIntegrityScenario() ? 0 : 1);
+    }
+
+    int status = 0;
+    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
+    ASSERT_TRUE(WIFEXITED(status)) << "without-integrity scenario child died abnormally";
+    EXPECT_EQ(WEXITSTATUS(status), 0) << "without-integrity scenario failed in child";
 }
 
 // Records every observation so tests can assert the NIDS backend keeps publishing the
@@ -254,8 +283,7 @@ protected:
     }
 
     // Submits one store and returns the wait result.
-    Status StoreAndWait(const std::vector<KVBuffer>& entries,
-                        const IoContext& options = IoContext{})
+    Status StoreAndWait(const std::vector<KVBuffer>& entries, const IoContext& options = {})
     {
         TaskId taskId = kInvalidTaskId;
         auto status = client_->StoreAsync("", entries, taskId, options);
@@ -419,20 +447,8 @@ TEST_F(KvClientNidsTest, PrerequisiteFailureCompletesWithoutIo)
     EXPECT_EQ(nids_stub_call_count(), 0U);
 }
 
-TEST_F(KvClientNidsTest, QueryReportsHitsAndPrefix)
+TEST_F(KvClientNidsTest, QueryExactModeReportsPerKeyHitsAndPrefixHitCount)
 {
-    // The NIDS backend no longer fills QueryResult::valueSizes; the default
-    // (provider) backend still reports it from namespaceValueSizes.
-    client_.reset();
-    nids_stub_reset();
-    nids_stub_reset_regions();
-
-    auto config = MakeConfig();
-    auto owned = CreateKvClientNids();
-    ASSERT_NE(owned, nullptr);
-    const auto initStatus = owned->Init(config);
-    ASSERT_TRUE(initStatus.ok()) << initStatus.message;
-
     const std::uint8_t bitmap[] = {1, 1, 0, 1};
     nids_stub_set_exists_bitmap(bitmap, 4);
 
@@ -440,12 +456,15 @@ TEST_F(KvClientNidsTest, QueryReportsHitsAndPrefix)
     for (std::uint64_t index = 0; index < 4; ++index) {
         keys.emplace_back(CacheKey::FromBytes(MakeBinaryKey(index)));
     }
-    IoContext options;
+    // EXACT expands the backend bitmap into per-key results and counts the leading hits
+    // into prefixHitKeys; valueSizes are no longer reported by the NIDS backend.
+    IoContext options{};
     TaskId taskId = kInvalidTaskId;
-    const auto submitStatus = owned->QueryAsync("tenantA", keys, taskId, options, QueryMode::EXACT);
+    const auto submitStatus =
+        client_->QueryAsync("tenantA", keys, taskId, options, QueryMode::EXACT);
     ASSERT_TRUE(submitStatus.ok()) << submitStatus.message;
     TaskResult result;
-    const auto status = owned->Wait(taskId, 1000, result);
+    const auto status = client_->Wait(taskId, 1000, result);
     ASSERT_TRUE(status.ok()) << status.message;
     ASSERT_TRUE(result.queryResult.has_value());
     EXPECT_EQ(result.queryResult->exists, (std::vector<std::uint8_t>{1, 1, 0, 1}));
@@ -470,12 +489,13 @@ TEST_F(KvClientNidsTest, QueryPrefixMatchModeRoutesToExistPrefix)
     for (std::uint64_t index = 0; index < 4; ++index) {
         keys.emplace_back(CacheKey::FromBytes(MakeBinaryKey(index)));
     }
-    // QueryMode PREFIX routes to nids_kv_exist_prefix, which reports only the
-    // longest existing prefix length; no per-key bitmap is expanded and entry statuses
-    // keep their construction placeholders without EXIST/NOT_EXIST information.
+    // QueryMode::PREFIX routes to nids_kv_exist_prefix, which reports only the longest
+    // existing prefix length; no per-key bitmap is expanded and entry statuses keep their
+    // construction placeholders without EXIST/NOT_EXIST information.
+    IoContext options{};
     TaskId taskId = kInvalidTaskId;
     const auto submitStatus =
-        client_->QueryAsync("tenantA", keys, taskId, IoContext{}, QueryMode::PREFIX);
+        client_->QueryAsync("tenantA", keys, taskId, options, QueryMode::PREFIX);
     ASSERT_TRUE(submitStatus.ok()) << submitStatus.message;
     TaskResult result;
     const auto status = client_->Wait(taskId, 1000, result);
@@ -607,7 +627,7 @@ TEST_F(KvClientNidsTest, ControlCallsDoNotBlockSubmissions)
     nids_stub_set_exist_gate(1);
     const std::vector<CacheKey> keys{CacheKey::FromBytes(MakeBinaryKey(1))};
     TaskId queryTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", keys, queryTask, IoContext{}, QueryMode::EXACT).ok());
+    ASSERT_TRUE(client_->QueryAsync("", keys, queryTask).ok());
     ASSERT_TRUE(WaitUntil([] { return nids_stub_exist_entered() >= 1; }))
         << "the control thread never entered nids_kv_exist";
 
@@ -635,13 +655,12 @@ TEST_F(KvClientNidsTest, WaitTimesOutWhenSubmissionStalls)
     nids_stub_set_exist_gate(1);
     const std::vector<CacheKey> firstKeys{CacheKey::FromBytes(MakeBinaryKey(1))};
     TaskId firstTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", firstKeys, firstTask, IoContext{}, QueryMode::EXACT).ok());
+    ASSERT_TRUE(client_->QueryAsync("", firstKeys, firstTask).ok());
     ASSERT_TRUE(WaitUntil([] { return nids_stub_exist_entered() >= 1; }));
 
     const std::vector<CacheKey> queuedKeys{CacheKey::FromBytes(MakeBinaryKey(2))};
     TaskId queuedTask = kInvalidTaskId;
-    ASSERT_TRUE(
-        client_->QueryAsync("", queuedKeys, queuedTask, IoContext{}, QueryMode::EXACT).ok());
+    ASSERT_TRUE(client_->QueryAsync("", queuedKeys, queuedTask).ok());
 
     // It never reaches the library, so Wait must time out instead of blocking forever.
     TaskResult result;
@@ -664,7 +683,7 @@ TEST_F(KvClientNidsTest, ShutdownJoinsBothWorkers)
     // process-wide context must be destroyed exactly once.
     const std::vector<CacheKey> keys{CacheKey::FromBytes(MakeBinaryKey(2))};
     TaskId queryTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", keys, queryTask, IoContext{}, QueryMode::EXACT).ok());
+    ASSERT_TRUE(client_->QueryAsync("", keys, queryTask).ok());
     TaskResult result;
     ASSERT_TRUE(client_->Wait(queryTask, 1000, result).ok());
 
@@ -714,13 +733,12 @@ TEST_F(KvClientNidsTest, CountsAbandonedSubmissions)
     nids_stub_set_exist_gate(1);
     const std::vector<CacheKey> firstKeys{CacheKey::FromBytes(MakeBinaryKey(1))};
     TaskId firstTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", firstKeys, firstTask, IoContext{}, QueryMode::EXACT).ok());
+    ASSERT_TRUE(client_->QueryAsync("", firstKeys, firstTask).ok());
     ASSERT_TRUE(WaitUntil([] { return nids_stub_exist_entered() >= 1; }));
 
     const std::vector<CacheKey> queuedKeys{CacheKey::FromBytes(MakeBinaryKey(2))};
     TaskId queuedTask = kInvalidTaskId;
-    ASSERT_TRUE(
-        client_->QueryAsync("", queuedKeys, queuedTask, IoContext{}, QueryMode::EXACT).ok());
+    ASSERT_TRUE(client_->QueryAsync("", queuedKeys, queuedTask).ok());
     TaskResult result;
     ASSERT_EQ(client_->Wait(queuedTask, 20, result).code, StatusCode::TIMEOUT);
 
@@ -887,7 +905,7 @@ TEST(KvClientNidsStandaloneTest, RejectsRequestsAboveMaxIoCount)
     std::vector<CacheKey> keys{CacheKey::FromBytes(MakeBinaryKey(1)),
                                CacheKey::FromBytes(MakeBinaryKey(2)),
                                CacheKey::FromBytes(MakeBinaryKey(3))};
-    const auto keysStatus = client->QueryAsync("", keys, taskId, IoContext{}, QueryMode::EXACT);
+    const auto keysStatus = client->QueryAsync("", keys, taskId);
     EXPECT_EQ(keysStatus.code, StatusCode::INVALID_ARGUMENT);
     EXPECT_EQ(taskId, kInvalidTaskId);
     EXPECT_EQ(nids_stub_call_count(), 0U);
