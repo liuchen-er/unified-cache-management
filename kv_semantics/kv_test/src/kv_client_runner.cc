@@ -303,7 +303,7 @@ Status KvClientRunner::Exist(const std::vector<kv::CacheKey>& keys, std::uint64_
     if (client_ == nullptr) { return Status::Error(kExitInvalidArgument, "asu client is null"); }
 
     kv::TaskId taskId = kv::kInvalidTaskId;
-    auto status = client_->QueryAsync("", keys, taskId);
+    auto status = client_->QueryAsync("", keys, taskId, {}, kv::QueryMode::EXACT);
     if (status.ok()) {
         kv::TaskResult taskResult;
         status = client_->Wait(taskId, timeoutMs, taskResult);

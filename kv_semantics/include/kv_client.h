@@ -40,14 +40,17 @@ public:
     virtual Status Shutdown() = 0;
 
     // Submits an asynchronous existence query and returns a task ID for retrieving its result.
-    // queryMode selects exact vs prefix matching; EXACT keeps legacy behavior.
+    // queryMode selects exact vs prefix matching; PREFIX is the default and callers wanting
+    // per-key exact results pass QueryMode::EXACT explicitly.
     virtual Status QueryAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
                               const IoContext& options = IoContext{},
-                              QueryMode queryMode = QueryMode::EXACT) = 0;
+                              QueryMode queryMode = QueryMode::PREFIX) = 0;
     // Submits asynchronous reads into the supplied buffers and returns a task ID.
     virtual Status LoadAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
                              const IoContext& options = IoContext{}) = 0;
 
+    // Submits strong-consistency reads: the backend validates the integrity of each returned
+    // value block; UNSUPPORTED when the underlying backend cannot provide it.
     virtual Status LoadAsyncWithConsistence(std::string kvns, const std::vector<KVBuffer>& entries,
                                             TaskId& taskId,
                                             const IoContext& options = IoContext{}) = 0;

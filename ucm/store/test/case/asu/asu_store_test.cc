@@ -102,7 +102,7 @@ public:
 
     kv::Status QueryAsync(std::string, const std::vector<kv::CacheKey>& keys, kv::TaskId& taskId,
                           const kv::IoContext& = kv::IoContext{},
-                          kv::QueryMode = kv::QueryMode::EXACT) override
+                          kv::QueryMode = kv::QueryMode::PREFIX) override
     {
         if (!initialized_) { return NotInitialized(); }
         if (!state_->queryStatus.ok()) { return state_->queryStatus; }
@@ -133,12 +133,12 @@ public:
         return Submit(entries, taskId);
     }
 
-    // Placeholder wiring: mirrors LoadAsync until the consistence implementation lands.
-    kv::Status LoadAsyncWithConsistence(std::string kvns, const std::vector<kv::KVBuffer>& entries,
+    kv::Status LoadAsyncWithConsistence(std::string, const std::vector<kv::KVBuffer>& entries,
                                         kv::TaskId& taskId,
                                         const kv::IoContext& = kv::IoContext{}) override
     {
-        return LoadAsync(std::move(kvns), entries, taskId);
+        state_->lastLoadEntries = entries;
+        return Submit(entries, taskId);
     }
 
     kv::Status StoreAsync(std::string, const std::vector<kv::KVBuffer>& entries, kv::TaskId& taskId,

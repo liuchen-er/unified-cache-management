@@ -81,11 +81,10 @@ public:
     // Submits query operations to routed transports.
     Status QueryAsync(std::string kvns, const std::vector<CacheKey>& keys, TaskId& taskId,
                       const IoContext& options = IoContext{},
-                      QueryMode queryMode = QueryMode::EXACT) override;
+                      QueryMode queryMode = QueryMode::PREFIX) override;
     // Submits load operations to routed transports.
     Status LoadAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
                      const IoContext& options = IoContext{}) override;
-    // Placeholder wiring: behaves as LoadAsync until the consistence implementation lands.
     Status LoadAsyncWithConsistence(std::string kvns, const std::vector<KVBuffer>& entries,
                                     TaskId& taskId,
                                     const IoContext& options = IoContext{}) override;

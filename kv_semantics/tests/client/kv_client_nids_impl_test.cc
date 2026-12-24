@@ -442,7 +442,7 @@ TEST_F(KvClientNidsTest, QueryReportsHitsAndPrefix)
     }
     IoContext options;
     TaskId taskId = kInvalidTaskId;
-    const auto submitStatus = owned->QueryAsync("tenantA", keys, taskId, options);
+    const auto submitStatus = owned->QueryAsync("tenantA", keys, taskId, options, QueryMode::EXACT);
     ASSERT_TRUE(submitStatus.ok()) << submitStatus.message;
     TaskResult result;
     const auto status = owned->Wait(taskId, 1000, result);
@@ -607,7 +607,7 @@ TEST_F(KvClientNidsTest, ControlCallsDoNotBlockSubmissions)
     nids_stub_set_exist_gate(1);
     const std::vector<CacheKey> keys{CacheKey::FromBytes(MakeBinaryKey(1))};
     TaskId queryTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", keys, queryTask).ok());
+    ASSERT_TRUE(client_->QueryAsync("", keys, queryTask, IoContext{}, QueryMode::EXACT).ok());
     ASSERT_TRUE(WaitUntil([] { return nids_stub_exist_entered() >= 1; }))
         << "the control thread never entered nids_kv_exist";
 
@@ -635,12 +635,13 @@ TEST_F(KvClientNidsTest, WaitTimesOutWhenSubmissionStalls)
     nids_stub_set_exist_gate(1);
     const std::vector<CacheKey> firstKeys{CacheKey::FromBytes(MakeBinaryKey(1))};
     TaskId firstTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", firstKeys, firstTask).ok());
+    ASSERT_TRUE(client_->QueryAsync("", firstKeys, firstTask, IoContext{}, QueryMode::EXACT).ok());
     ASSERT_TRUE(WaitUntil([] { return nids_stub_exist_entered() >= 1; }));
 
     const std::vector<CacheKey> queuedKeys{CacheKey::FromBytes(MakeBinaryKey(2))};
     TaskId queuedTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", queuedKeys, queuedTask).ok());
+    ASSERT_TRUE(
+        client_->QueryAsync("", queuedKeys, queuedTask, IoContext{}, QueryMode::EXACT).ok());
 
     // It never reaches the library, so Wait must time out instead of blocking forever.
     TaskResult result;
@@ -663,7 +664,7 @@ TEST_F(KvClientNidsTest, ShutdownJoinsBothWorkers)
     // process-wide context must be destroyed exactly once.
     const std::vector<CacheKey> keys{CacheKey::FromBytes(MakeBinaryKey(2))};
     TaskId queryTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", keys, queryTask).ok());
+    ASSERT_TRUE(client_->QueryAsync("", keys, queryTask, IoContext{}, QueryMode::EXACT).ok());
     TaskResult result;
     ASSERT_TRUE(client_->Wait(queryTask, 1000, result).ok());
 
@@ -713,12 +714,13 @@ TEST_F(KvClientNidsTest, CountsAbandonedSubmissions)
     nids_stub_set_exist_gate(1);
     const std::vector<CacheKey> firstKeys{CacheKey::FromBytes(MakeBinaryKey(1))};
     TaskId firstTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", firstKeys, firstTask).ok());
+    ASSERT_TRUE(client_->QueryAsync("", firstKeys, firstTask, IoContext{}, QueryMode::EXACT).ok());
     ASSERT_TRUE(WaitUntil([] { return nids_stub_exist_entered() >= 1; }));
 
     const std::vector<CacheKey> queuedKeys{CacheKey::FromBytes(MakeBinaryKey(2))};
     TaskId queuedTask = kInvalidTaskId;
-    ASSERT_TRUE(client_->QueryAsync("", queuedKeys, queuedTask).ok());
+    ASSERT_TRUE(
+        client_->QueryAsync("", queuedKeys, queuedTask, IoContext{}, QueryMode::EXACT).ok());
     TaskResult result;
     ASSERT_EQ(client_->Wait(queuedTask, 20, result).code, StatusCode::TIMEOUT);
 
@@ -885,7 +887,7 @@ TEST(KvClientNidsStandaloneTest, RejectsRequestsAboveMaxIoCount)
     std::vector<CacheKey> keys{CacheKey::FromBytes(MakeBinaryKey(1)),
                                CacheKey::FromBytes(MakeBinaryKey(2)),
                                CacheKey::FromBytes(MakeBinaryKey(3))};
-    const auto keysStatus = client->QueryAsync("", keys, taskId);
+    const auto keysStatus = client->QueryAsync("", keys, taskId, IoContext{}, QueryMode::EXACT);
     EXPECT_EQ(keysStatus.code, StatusCode::INVALID_ARGUMENT);
     EXPECT_EQ(taskId, kInvalidTaskId);
     EXPECT_EQ(nids_stub_call_count(), 0U);

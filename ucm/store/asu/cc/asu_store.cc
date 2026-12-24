@@ -1009,7 +1009,7 @@ private:
     AsuStatus Query(const std::vector<kv::CacheKey>& keys, kv::QueryResult& result) const
     {
         kv::TaskId taskId = kv::kInvalidTaskId;
-        auto status = client_->QueryAsync("", keys, taskId);
+        auto status = client_->QueryAsync("", keys, taskId, {}, kv::QueryMode::EXACT);
         if (!status.ok()) { return status; }
 
         kv::TaskResult taskResult;
