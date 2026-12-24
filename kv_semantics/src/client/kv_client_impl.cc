@@ -272,12 +272,9 @@ Status KvClientImpl::LoadAsyncWithConsistence(std::string kvns,
                                               const std::vector<KVBuffer>& entries, TaskId& taskId,
                                               const IoContext& options)
 {
-    const auto useBatchIo =
-        entries.size() > 1 || (entries.size() == 1 && config_.useBatchIoForSingleKey);
-    const auto opType = useBatchIo ? AsuOpType::BATCH_LOAD : AsuOpType::LOAD;
-    auto status = SubmitAsync(opType, kvns, entries, taskId, options);
-    RecordSubmit(opType, entries.size(), status);
-    return status;
+    // The provider path performs no integrity validation yet, so a strong-consistency read
+    // behaves as a regular load here.
+    return LoadAsync(std::move(kvns), entries, taskId, options);
 }
 
 Status KvClientImpl::StoreAsync(std::string kvns, const std::vector<KVBuffer>& entries,

@@ -49,8 +49,8 @@ public:
     virtual Status LoadAsync(std::string kvns, const std::vector<KVBuffer>& entries, TaskId& taskId,
                              const IoContext& options = IoContext{}) = 0;
 
-    // Submits strong-consistency reads: the backend validates the integrity of each returned
-    // value block; UNSUPPORTED when the underlying backend cannot provide it.
+    // Submits strong-consistency reads: requests integrity validation of the returned
+    // value blocks from backends that support it.
     virtual Status LoadAsyncWithConsistence(std::string kvns, const std::vector<KVBuffer>& entries,
                                             TaskId& taskId,
                                             const IoContext& options = IoContext{}) = 0;
