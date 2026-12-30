@@ -60,6 +60,10 @@ bool Scheduler::IsInterrupted() { return sInterrupted_.load(); }
 bool Scheduler::initializeAndRegister(const std::string &confPath, const ConfigUtil &config,
                                       std::string &err)
 {
+    if (config.GetBufferType() != "cpu") {
+        err = "kvcTestTool is configured for host buffers; set buffertype=cpu";
+        return false;
+    }
     const std::size_t bufferCount = config.GetBufferCount();
     const int deviceId = config.GetDeviceId();
     bufferSize_ = config.GetBufferSize();  // 池参数已由 ConfigUtil::Check 前置校验
@@ -258,8 +262,6 @@ void Scheduler::WorkerLoop(int workerId, int testmode)
     pthread_setname_np(pthread_self(),
                        ("test_worker-" + std::to_string(workerId)).c_str());  // 名上限 15 字符
 
-    // NIDS 后端的 nids_kv_wait 在本线程执行（executor Complete），设备上下文为线程级：
-    // 入口绑一次即可（kv client 的 NIDS 实现不改当前线程设备，绑定粘住）
     std::string bindErr;
     if (!allocator_->EnsureThreadDevice(bindErr)) {
         RecordFail("worker " + std::to_string(workerId) + " bind device failed: " + bindErr);
@@ -286,9 +288,16 @@ void Scheduler::WorkerLoop(int workerId, int testmode)
         InflightSlot slot = std::move(inflight.front());
         inflight.pop_front();
         std::string execErr;
+        bool waited = false;
         if (!executor->Complete(slot.op, slot.request, slot.taskId, slot.reqSeq, slot.startNs,
-                                execErr)) {
+                                waited, execErr)) {
             RecordFail("task " + std::to_string(slot.reqSeq) + " execute failed: " + execErr);
+        }
+        if (!waited) {
+            // Wait 超时会消费任务 ID，缓冲仍可能被访问，保留到 Shutdown 成功。
+            completionUnknown_.store(true);
+            BroadcastExit();
+            return;
         }
         ReleaseBuffers(slot.owned);
     };
@@ -534,21 +543,23 @@ void Scheduler::RecordFail(const std::string &message)
     }
 }
 
-void Scheduler::Shutdown()
+bool Scheduler::Shutdown()
 {
     // 先停抓取端点再停指标线程
     metricsManager_.StopExporter();
     metricsManager_.Stop();
 
-    // 全部任务已等待完成，先注销请求内存再关闭 kv client
     if (client_ != nullptr) {
-        std::string err;
-        if (!client_->UnregisterRegions(registered_, err)) {
-            LOG_WARN("Scheduler: request memory unregister failed: {}", err);
-        } else {
-            registered_.clear();  // 凭证已失效，清空防误用
+        if (!completionUnknown_.load()) {
+            std::string err;
+            if (!client_->UnregisterRegions(registered_, err)) {
+                LOG_WARN("Scheduler: request memory unregister failed: {}", err);
+            } else {
+                registered_.clear();
+            }
         }
-        client_->Shutdown();
+        if (!client_->Shutdown()) { return false; }
+        registered_.clear();
         client_.reset();
     }
 
@@ -561,6 +572,7 @@ void Scheduler::Shutdown()
     }
 
     executors_.clear();
+    return true;
 }
 
 bool Scheduler::buildTaskRequest(const OrcTask &task, int testmode,

@@ -42,7 +42,7 @@ static void OnSigint(int) { Scheduler::RequestInterrupt(); }
 /** 统一收尾：日志 flush 后 _Exit 终止——库线程有退出期不终止缺陷，spdlog::shutdown 会永久阻塞 */
 static void CloseAll(Scheduler &scheduler, int exitCode)
 {
-    scheduler.Shutdown();
+    if (!scheduler.Shutdown()) { exitCode = 1; }
     LoggerManager::ShutdownForExit();
     std::fflush(stdout);  // _Exit 不执行 C 流 flush，先刷净缓冲
     std::fflush(stderr);
@@ -89,7 +89,6 @@ int main(int argc, char *argv[])
             return 1;
         }
 
-        // 注册须晚于建链：库 Logger 建链期会给 SIGINT 注册吞信号 handler，此处覆盖之
         std::signal(SIGINT, OnSigint);
         std::signal(SIGTERM, OnSigint);
 
@@ -116,7 +115,7 @@ int main(int argc, char *argv[])
                     "onlyconnect=on: auto disconnect after {}s, disconnected (waiting for "
                     "Ctrl+C to observe post-disconnect state...)",
                     autoDisconnectS);
-                scheduler.Shutdown();
+                if (!scheduler.Shutdown()) { CloseAll(scheduler, 1); }
                 disconnected = true;
             } else {
                 LOG_INFO("onlyconnect=on: Ctrl+C received, exiting");

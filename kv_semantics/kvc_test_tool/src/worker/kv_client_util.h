@@ -53,7 +53,7 @@ private:
 class KvClientUtil {
 public:
     bool Init(const std::string &confPath, std::string &err);
-    void Shutdown();
+    bool Shutdown();
 
     bool RegisterRegions(const std::vector<kv::MemoryRegion> &regions,
                          std::vector<kv::RegisteredMemory> &registered,

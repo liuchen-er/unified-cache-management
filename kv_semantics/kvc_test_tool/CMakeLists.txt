@@ -128,26 +128,14 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_L
     target_link_libraries(kvcTestTool PRIVATE stdc++fs)
 endif()
 
-# ---------- kv client 依赖：头文件取自 ../include，库取自 kv client 顶层预构建产物 ----------
-# 前提：先独立构建 kv client 库（FAKE provider 默认编入，产物为 libkv_client.so / libkv_transport.so）：
-#   cmake -S .. -B ../build-kv -DRUNTIME_ENVIRONMENT=simu -DCMAKE_BUILD_TYPE=Release
-#   cmake --build ../build-kv --target kv_client -j
-# KV_CLIENT_LIB_DIR 可在配置时 -D 覆盖，指向其他预构建目录——例如低版本编译器（GCC 8）
-# 验证环境中链接与本机 libstdc++/glibc ABI 一致的 kv client 库；缺省取 ../build-kv/src
-set(KV_CLIENT_LIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build-kv/src" CACHE PATH
-    "kv client 预构建库目录（libkv_client.so / libkv_transport.so 所在）")
-target_include_directories(kvcTestTool
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../include
-)
-target_link_directories(kvcTestTool
-    PRIVATE
-        ${KV_CLIENT_LIB_DIR}
-)
-target_link_libraries(kvcTestTool
-    PRIVATE
-        kv_client
-)
+# ---------- KVClient：和工具一起构建，继承 impl SDK 头文件 ----------
+find_package(ZLIB REQUIRED)
+if(NOT TARGET zlibstatic)
+    add_library(zlibstatic ALIAS ZLIB::ZLIB)
+endif()
+add_subdirectory(.. kv_semantics EXCLUDE_FROM_ALL)
+target_link_libraries(kvcTestTool PRIVATE kvclient::kvclient)
+
 
 # ---------- NPU 支持开关：KVC_TT_ENABLE_ASCEND（缺省 OFF——CPU 构建零感知，设备能力经接口抽象隔离） ----------
 # ON 时三联动：编译宏 KVC_TT_ENABLE_ASCEND + CANN 头文件路径 + libascendcl 显式链接。

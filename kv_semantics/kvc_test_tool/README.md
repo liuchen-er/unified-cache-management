@@ -1,23 +1,18 @@
 # kvcTestTool
 
-> **临时分支背景**（feature/nputest/20261207）：该分支是专门针对 1230 的 NPU 场景的测试工具。相对于 330，其中注入流量方式（input.txt 方式）、测试工具的配置文件（xxx_test_config.conf）方式大体不变，仅 kvclient 的配置文件（xxx_kv_client.conf）参数内容会发生变化。
-> 
-> 工具按 1230 新 API 选择 kv client 实现（conf 的 `client.backend`，NPU 数据面为 NIDS / librdma），故仅可对 1230 代码树编译。
-> 
-> SOP重点关注：sop目录下的0、1、2、3、4号文件，含编译、IO、性能、指标可视化功能。
-
-kv_semantics（kvclient）测试工具（C++17），开发中。
+本分支的测试工具链接 [KVClient impl 的 8 字节 Key SDK](../README-zn.md)。
+默认使用 FAKE 本地模拟，可选 CPU-RoCE。当前工具使用主机缓冲。NIDS 和强一致性读取暂不可用。
 
 ## 定位
 
-从 kv client 起始注入流量到盘框的**端到端测试工具**：kvcTestTool 调用 kv client 的初始化、MR（内存注册）、读写删等接口，IO 真实发送至对端 KV store。
+从 kv client 起始注入流量到盘框的**端到端测试工具**：kvcTestTool 调用 kv client 的初始化、MR（内存注册）、读写删等接口，FAKE 将 IO 保存在进程内存中，CPU-RoCE 可连接测试盘框。
 
 启动共涉及 3 类文件（conf 由使用方自定，全部参数含义见 `conf/CONFIG_README.md`）：
 
 | 文件 | 含义 | 仓库模板 / 样例 |
 | --- | --- | --- |
 | test config | 测试工具参数（执行模式、并发、值缓冲、日志等） | `conf/demo_cpuio_test_config.conf` / `conf/demo_npuio_test_config.conf` |
-| kv client config | kv client 运行参数（backend 选择、链路 provider、NIDS 配置等） | `conf/demo_cpuio_kv_client.conf` / `conf/demo_npuio_kv_client.conf` |
+| kv client config | KVClient provider、视图和连接参数 | `conf/demo_cpuio_kv_client.conf` |
 | input | 自定义测试流量（缺省名 `input.txt`、兼全语法 demo，格式见 `input/README.md`） | `input/input.txt` / `input/longrun_input.txt` |
 
 ## 支持的功能
@@ -31,13 +26,18 @@ kv_semantics（kvclient）测试工具（C++17），开发中。
 ## 目录结构
 
 - `src/` 源码（根目录为顶层编排 `main` / `scheduler`；模块目录 `log` / `request` / `metrics` / `utils` / `worker`）
-- `conf/` 运行时配置（demo 两件套：`demo_cpuio_test_config.conf` + `demo_cpuio_kv_client.conf`（FAKE 本地模拟）、`demo_npuio_test_config.conf` + `demo_npuio_kv_client.conf`（NIDS / librdma），均为真实链路模板；全部参数含义见 `conf/CONFIG_README.md`）
-- `sop/` 操作 SOP（`0.build-and-run-sop.md` 构建与执行引导 / `1.connect-disconnect-sop.md` 建链断链（CPU/NPU）/ `2.io-sop.md` IO 功能测试（CPU/NPU）/ `3.longrun-sop.md` 大流量长稳 / `4.metrics-prometheus-sop.md` 指标对接 / `6.perf-flamegraph-sop.md` 火焰图）
+- conf/ 中的 demo_cpuio 两件套用于 FAKE 本地模拟。原 NIDS 配置保留供交付版本参考。
+- sop/ 含构建、建链和 IO 指南，以及长稳、指标和火焰图操作。
 - `input/` 流量模型输入文件（`input.txt` 为驱动源，格式见 `input/README.md`）
-- `scripts/` 辅助脚本（`build-kv-link.sh` 一键编译 kv client + kvcTestTool，CPU/NPU 双模式；`clean-build.sh` 清理构建目录与编译缓存；`change_conf.sh` 多实例配置批量修改；`start-instances.sh` / `stop-instances.sh` 多实例批量启停）
+- `scripts/` 辅助脚本（`build-kv-link.sh` 一键编译 KVClient 和 kvcTestTool；`clean-build.sh` 清理构建目录与编译缓存；`change_conf.sh` 多实例配置批量修改；`start-instances.sh` / `stop-instances.sh` 多实例批量启停）
 - `metrics/` Prometheus / Grafana 对接物（指标口径说明与抓取配置样例见 `metrics/README.md`，Grafana 面板 `metrics/grafana/kvc_tt_dashboard.json`）
 
 ## 构建
+
+在 kvc_test_tool 目录运行 bash scripts/build-kv-link.sh，或执行下面的 CMake 命令。
+联合构建需要 zlib 开发包。CPU-RoCE 使用 --mode cpu-roce 或 -DKVCLIENT_ENABLE_CPU_ROCE=ON，另需安装 libibverbs，
+并将 KVClient 配置换为父目录 examples/cpu_roce.cfg 的测试环境副本。
+demo 用例使用 buffertype=cpu，运行前确认 startcoreid 和 numjobs 对应当前进程可用的 CPU。
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # 缺省 Release：产物随时可用于性能测试；调试构建显式改 -DCMAKE_BUILD_TYPE=Debug

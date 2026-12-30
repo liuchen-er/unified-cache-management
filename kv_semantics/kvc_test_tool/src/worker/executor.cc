@@ -139,11 +139,11 @@ bool Executor::Submit(OpType op, const Request &request, kv::TaskId &taskId, std
 }
 
 bool Executor::Complete(OpType op, const Request &request, kv::TaskId taskId, std::size_t reqIdx,
-                        std::int64_t startNs, std::string &err)
+                        std::int64_t startNs, bool &waited, std::string &err)
 {
     kv::TaskResult result;
     ApiCallTiming timing(metrics_);
-    const bool waited = client_->Wait(taskId, 0, result, timing, err);
+    waited = client_->Wait(taskId, 0, result, timing, err);
     const std::size_t entryCount = (op == OpType::QUERY || op == OpType::DELETE)
                                        ? request.keys.size()
                                        : request.entries.size();

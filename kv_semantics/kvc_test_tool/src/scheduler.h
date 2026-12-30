@@ -68,7 +68,7 @@ public:
     bool Run(const RequestManager &requestManager, int testmode, int runtime, int loop,
              int rateLimitMb, std::string &err);
 
-    void Shutdown();  // 幂等可重复调用
+    bool Shutdown();
     bool StartMetricsExporter(int port, std::string &err);
 
     // ---- 进程级中断（SIGINT）：任务边界感知优雅退出 ----
@@ -123,6 +123,7 @@ private:
     int barrierArrived_{0};
     int barrierGen_{0};
     std::atomic<bool> exiting_{false};
+    std::atomic<bool> completionUnknown_{false};
     int rounds_{0};
     int runtimeSecs_{0};
     int loopLimit_{0};

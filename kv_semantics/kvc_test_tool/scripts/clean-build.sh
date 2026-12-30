@@ -3,7 +3,6 @@
 # clean-build.sh — 清理编译缓存与构建产物
 #
 # 用途：删除构建产生的全部目录（可安全重跑，清理后用 build-kv-link.sh 重建）：
-#   kv_semantics/build-kv       kv client 构建目录（build-kv-link.sh 步骤 1 产物）
 #   kvc_test_tool/build         kvc_test_tool 构建目录（含 _deps 下 fmt / spdlog 依赖缓存）
 #   kvc_test_tool/build-arm     ARM 构建目录（历史遗留布局，存在即一并清理）
 #
@@ -14,7 +13,7 @@
 # 用法（在 kvc_test_tool 目录下执行；从任意目录发起亦可，路径以脚本自身位置推算）：
 #   bash scripts/clean-build.sh
 #
-# 清理后重建：bash scripts/build-kv-link.sh（缺省 CPU 模式；NPU 链路加 --mode npu）。
+# 清理后重建：bash scripts/build-kv-link.sh（缺省 CPU 模式；CPU-RoCE 链路加 --mode cpu-roce）。
 # 注意：kvcTestTool 优先复用本地预置的 fmt / spdlog 源码，清理后缺失依赖时需联网获取
 # 或准备离线源码（见 sop/0 构建节）。
 # ============================================================================
@@ -33,10 +32,9 @@ set -euo pipefail
 # 均可，不依赖当前工作目录）----
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KVC_TT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"            # kv_semantics/kvc_test_tool
-KV_SEMANTICS_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"      # kv_semantics
 
 # ---- 逐目录清理：存在则先取占用量再删除，不存在则跳过（幂等，可安全重跑）----
-for dir in "${KV_SEMANTICS_ROOT}/build-kv" "${KVC_TT_ROOT}/build" "${KVC_TT_ROOT}/build-arm"; do
+for dir in "${KVC_TT_ROOT}/build" "${KVC_TT_ROOT}/build-arm"; do
     if [ -d "${dir}" ]; then
         size="$(du -sh "${dir}" 2>/dev/null | cut -f1)"
         rm -rf "${dir}"
@@ -49,5 +47,5 @@ done
 # ---- 收尾提示：重建入口与联网注意事项 ----
 echo
 echo "===== 清理完成 ====="
-echo "重建执行：bash scripts/build-kv-link.sh（缺省 CPU 模式；NPU 链路加 --mode npu）"
+echo "重建执行：bash scripts/build-kv-link.sh（缺省 CPU 模式；CPU-RoCE 链路加 --mode cpu-roce）"
 echo "注意：kvcTestTool 优先复用本地 fmt / spdlog 源码，缺失时需联网获取"

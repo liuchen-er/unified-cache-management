@@ -59,7 +59,7 @@ public:
      * 记录同源。
      */
     bool Complete(OpType op, const Request &request, kv::TaskId taskId, std::size_t reqIdx,
-                  std::int64_t startNs, std::string &err);
+                  std::int64_t startNs, bool &waited, std::string &err);
     MetricsCollector &GetMetricsCollector() { return metrics_; }
 
 private:

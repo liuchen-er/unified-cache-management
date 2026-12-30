@@ -2,19 +2,12 @@
 
 全部参数含义集中在本文件说明。
 
-## 通用体例
+## 本分支配置
 
-- kv client 侧两个文件（`xxx_kv_client.conf`）由 `KvClientConfig::LoadFromFile` 解析：**仅支持整行注释，不支持行内注释**；相对路径相对进程工作目录（建议在 kvc_test_tool 目录下运行）
-- demo 文件为链路参考模板（cpuio 为 FAKE 本地模拟、npuio 为 NIDS 真实链路），conf 由使用方自备或自行调整
-
-## 文件清单
-
-| 文件 | 角色 |
-|---|---|
-| `demo_cpuio_test_config.conf` + `demo_cpuio_kv_client.conf` | CPU IO 功能测试 demo 两件套（FAKE 本地模拟链路，开箱即跑，配套 `sop/2`） |
-| `demo_npuio_test_config.conf` + `demo_npuio_kv_client.conf` | NPU IO 功能测试 demo 两件套（NIDS / librdma 真实链路，配套 `sop/2`） |
-
----
+- FAKE 本地模拟使用 demo_cpuio_test_config.conf 和 demo_cpuio_kv_client.conf。
+- KVClient 配置使用 impl 的分节格式。provider.type 选择 FAKE 或 CPU-RoCE，节点配置参见 [KVClient 配置与恢复](../../README-zn.md)。
+- 当前工具使用主机内存，设置 buffertype=cpu。strongconsistency=on 会请求预留的强一致性接口并收到 UNSUPPORTED。
+- demo_npuio 两件套和下方的 1230 配置说明供原交付分支参考。
 
 ## test 侧配置参数（xxx_test_config.conf）
 
@@ -33,7 +26,7 @@
 | `metrics_exporter` | off（可配键） | on 启动 Prometheus HTTP 端点。实时看板抓取 `/metrics/snapshot`，累计计数和滚动分位通过 `/metrics` 导出。 |
 | `metrics_exporter_port` | 9450（可配键） | Prometheus 抓取端点监听端口（metrics_exporter = on 时生效）。8 实例建议使用 9450–9457，实例 i 配置 9450+i。同机多实例须各配不同端口，Prometheus 同 job 多 target 抓取后即可在同一 Grafana 大盘按实例过滤或聚合 |
 | `perf` | off | off：功能测试，输出全量明细，PUT 按 testmode 写入 value，GET 预填哨兵并读回缓冲。on：普通性能测试，保持数据拼接与失败明细的读回逻辑，仅记失败请求。on_high：极限性能测试，仅记失败请求，跳过 PUT value 生成/写前缀、GET 哨兵预填以及 PUT/GET 数据读回，复用已注册缓冲按请求长度实际下发 IO，失败明细的 value/tail 为 `-`。on_high 的数据内容用于流量压测，人工一致性核对使用 off。 |
-| `strongconsistency` | off（可配键） | load 接口选择（进程级，启动时读取一次）。on：本进程所有 get 走 KvClient::LoadAsyncWithConsistence（强一致性 load，NIDS 后端走 integrity 读真实现；其余后端不支持，get 报 UNSUPPORTED 失败）；off：走普通 LoadAsync。put/exist/delete 不受影响 |
+| strongconsistency | off（可配键） | on：GET 调用强一致性读取接口，impl SDK 返回 UNSUPPORTED。off：GET 调用普通 LoadAsync。 |
 | `detail_value_bytes` | 1024（可配键） | 请求明细日志 value 字段显示上限（字节）。0：不截断（全量显示，大块日志量大）；>0：首段最多显示该字节数，截断时尾部标记 ...+未显示字节数 |
 | `onlyconnect` | off | on：只建链不下 IO（建链 + region 注册后挂起等 Ctrl+C，不解析 input——真机建链链路单独验证用）；off：建链、下 IO |
 | `autodisconnect` | 0 | 建链后自动断开时长（秒）。0：禁用；>0：建链成功 n 秒后自动断开连接——断开后进程不退出，继续挂起等 Ctrl+C 供观察断链后状态（仅 onlyconnect = on 时生效；断开走优雅断链——先注销 region 再发送断链协议帧并销毁 QP，对端可感知） |
@@ -75,7 +68,7 @@
 
 ---
 
-## kv client 侧配置参数（xxx_kv_client.conf）
+## 1230 交付分支的 KVClient 配置参考
 
 kvclient内置参数
 

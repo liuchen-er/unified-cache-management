@@ -60,9 +60,12 @@ bool KvClientUtil::Init(const std::string &confPath, std::string &err)
         return false;
     }
 
-    // 工厂按 config.backend 分派实现（不写即缺省 ASU 传输路径，与无参版行为一致）；
-    // 选 NIDS 须在 conf 文件里显式写 client.backend=nids——LoadFromFile 整体替换 config
-    client_ = kv::CreateKvClient(config);
+    if (const auto backend = config.attrs.find("client.backend");
+        backend != config.attrs.end() && backend->second != "asu") {
+        err = "kvclient/impl does not support client.backend=" + backend->second;
+        return false;
+    }
+    client_ = kv::CreateKvClient();
     status = client_->Init(config);
     if (!status.ok()) {
         err = "kv client init failed: " + status.message;
@@ -73,13 +76,18 @@ bool KvClientUtil::Init(const std::string &confPath, std::string &err)
     return true;
 }
 
-void KvClientUtil::Shutdown()
+bool KvClientUtil::Shutdown()
 {
-    if (client_ == nullptr) { return; }
-    kv::Status status = client_->Shutdown();
-    if (!status.ok()) { LOG_WARN("kv client shutdown error: {}", status.message); }
+    if (client_ == nullptr) { return true; }
+    const auto status = client_->Shutdown();
+    if (!status.ok()) {
+        LOG_ERROR("kv client shutdown failed (status {}): {}", static_cast<int>(status.code),
+                  status.message);
+        return false;
+    }
     client_.reset();
     initialized_ = false;
+    return true;
 }
 
 bool KvClientUtil::RegisterRegions(const std::vector<kv::MemoryRegion> &regions,
@@ -163,7 +171,8 @@ bool KvClientUtil::LoadAsyncWithConsistence(const std::string &kvns,
     kv::Status status = client_->LoadAsyncWithConsistence(kvns, entries, taskId, options);
     timing.MarkReturn();
     if (!status.ok()) {
-        err = "consistence load task submit failed: " + status.message;
+        err = fmt::format("consistent load submit failed (status {}): {}",
+                          static_cast<int>(status.code), status.message);
         return false;
     }
     return true;
@@ -218,7 +227,8 @@ bool KvClientUtil::Wait(kv::TaskId taskId, std::uint64_t timeoutMs, kv::TaskResu
     // 底层 Wait 的返回值即任务级结果状态：等待本身失败仅限超时与任务不存在，
     // 其余非 OK（如 PARTIAL_FAILED）是任务数据结果，交由调用方在 result 中分类观察
     if (status.code == kv::StatusCode::TIMEOUT || status.code == kv::StatusCode::TASK_NOT_FOUND) {
-        err = "wait task completion failed: " + status.message;
+        err = fmt::format("wait task completion failed (status {}): {}",
+                          static_cast<int>(status.code), status.message);
         return false;
     }
     return true;
