@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.18)
 project(kvclient_contracts LANGUAGES CXX)
 
-# Header contract checks are standalone and need no provider dependencies.
+# Standalone only. Does not configure any production/provider dependencies.
 set(KVCLIENT_MODULE "all" CACHE STRING "Module to check or all")
-set(modules common view router scheduler transport worker connection buffer cpu npu completion pipeline instance logger)
+set(modules common view router scheduler transport worker connection buffer cpu npu completion pipeline instance)
 if(NOT KVCLIENT_MODULE STREQUAL "all" AND NOT KVCLIENT_MODULE IN_LIST modules)
     message(FATAL_ERROR "Unknown KVCLIENT_MODULE: ${KVCLIENT_MODULE}")
 endif()
@@ -84,23 +84,7 @@ endif()
 
 kvclient_module(instance "" instance.h)
 
-# Opt in to building the logging implementation and its dependencies.
-if(KVCLIENT_MODULE STREQUAL "logger")
-    find_package(fmt CONFIG REQUIRED)
-    find_package(spdlog CONFIG REQUIRED)
-    find_package(ZLIB REQUIRED)
-
-    add_library(kvclient_logger STATIC
-        src/logger/logger.cc
-        src/logger/spdlog_logger.cc
-    )
-    target_link_libraries(kvclient_logger
-        PUBLIC kvclient_common fmt::fmt
-        PRIVATE spdlog::spdlog ZLIB::ZLIB
-    )
-endif()
-
-# The default build checks contracts without runtime dependencies.
+# All checks compile to objects. No module definitions or runtime dependencies are required.
 if(KVCLIENT_MODULE STREQUAL "all")
     add_library(kvclient_contracts OBJECT tests/contracts.cc tests/northbound.cc)
     target_include_directories(kvclient_contracts PRIVATE src)
